@@ -48,6 +48,7 @@ from ..compressor import compress_all
 from ..book_runner import BookRunBlocked, BudgetExceeded, run_write_book
 from ..debater import run_debate
 from ..extractor import ExtractionBatchFailure, extract_all
+from ..pipeline_progress import PipelineProgress
 from ..plot_planner import OutlineStale, generate_chapter_plan
 from ..safe_errors import exception_projection
 from ..paid_recovery_states import (
@@ -57,6 +58,10 @@ from ..paid_recovery_states import (
 )
 from ..text_normalizer import normalize_all
 from ..writer import write_chapters
+from .job_policy import (
+    MODEL_STEPS, MAX_MODEL_REQUESTS_PER_JOB, bind_creation_mode, default_model_request_limit,
+    default_novel_execution_limits, max_novel_execution_limits,
+)
 from ._naming import validate_workspace_name
 from .workspace_ctx import use_workspace
 
@@ -82,56 +87,6 @@ _MAX_JOB_LOG_LINE_BYTES = 64 * 1024
 _MAX_JOB_LOG_ROWS = 5_000
 _MAX_JOB_WORKSPACES = 256
 
-# Provider-attempt caps for Web novel jobs.  These are both server defaults and
-# hard per-step maxima, not UI trust: routes validates an explicit lower value
-# and persists the resolved value;
-# the worker also installs a required LLM scope so an internal caller that
-# omits it cannot make an unbounded real-model request.  Purely local steps are
-# intentionally absent.
-MAX_MODEL_REQUESTS_PER_JOB = 160
-NOVEL_MODEL_REQUEST_DEFAULTS: Dict[str, int] = {
-    "extract": 10,
-    "compress": 10,
-    "bootstrap": 10,
-    "debate": 45,
-    "plan-chapters": 3,
-    "write-book": 20,
-    "review-chapter": 20,
-    "draft-once-dev": 20,
-    "auto-pipeline-greenfield": 160,
-    "prepare-greenfield": 10,
-    # Default continuation window is 10 chapters: extraction (10) plus
-    # compress/entity/anchor/persona stages and bounded repair headroom.
-    "rebuild-for-start": 32,
-    "expand-premise": 2,
-    "extract-style": 2,
-}
-NOVEL_EXECUTION_LIMIT_DEFAULTS: Dict[str, tuple[float, float]] = {
-    "extract": (3.0, 15.0),
-    "compress": (3.0, 15.0),
-    "bootstrap": (3.0, 15.0),
-    "debate": (8.0, 60.0),
-    "plan-chapters": (2.0, 15.0),
-    "write-book": (6.0, 45.0),
-    "review-chapter": (6.0, 45.0),
-    "draft-once-dev": (6.0, 45.0),
-    "auto-pipeline-greenfield": (40.0, 120.0),
-    "prepare-greenfield": (3.0, 15.0),
-    "rebuild-for-start": (3.0, 15.0),
-    "expand-premise": (1.0, 15.0),
-    "extract-style": (2.0, 15.0),
-}
-# Explicit user authorization may raise a model step above its conservative
-# default, but the server still owns a finite hard ceiling.  The four-stage
-# novel chain sums to at most CNY 95; omitted browser values continue to use
-# the lower defaults above.
-NOVEL_EXECUTION_LIMIT_MAXIMA: Dict[str, tuple[float, float]] = {
-    **NOVEL_EXECUTION_LIMIT_DEFAULTS,
-    "rebuild-for-start": (20.0, 15.0),
-    "debate": (33.0, 60.0),
-    "plan-chapters": (10.0, 15.0),
-    "write-book": (32.0, 45.0),
-}
 _MODEL_TASKS = (
     "extract",
     "compress",
@@ -142,20 +97,6 @@ _MODEL_TASKS = (
     "style_extract",
     "plot_planner",
 )
-
-
-def default_model_request_limit(step: str, chapters: int = 1) -> Optional[int]:
-    if step == "write-book":
-        return min(MAX_MODEL_REQUESTS_PER_JOB, 20 * max(1, chapters))
-    return NOVEL_MODEL_REQUEST_DEFAULTS.get(step)
-
-
-def default_novel_execution_limits(step: str) -> Optional[tuple[float, float]]:
-    return NOVEL_EXECUTION_LIMIT_DEFAULTS.get(step)
-
-
-def max_novel_execution_limits(step: str) -> Optional[tuple[float, float]]:
-    return NOVEL_EXECUTION_LIMIT_MAXIMA.get(step)
 
 
 class JobCancelled(LLMExecutionStopped):
@@ -299,7 +240,7 @@ _RETRY_PARAM_KEYS_BY_STEP: Dict[str, frozenset[str]] = {
     ),
     "expand-premise": frozenset({"force", "max_model_requests"}),
 }
-for _model_retry_step in NOVEL_MODEL_REQUEST_DEFAULTS:
+for _model_retry_step in MODEL_STEPS:
     if _model_retry_step in _RETRY_PARAM_KEYS_BY_STEP and _model_retry_step != "extract-style":
         _RETRY_PARAM_KEYS_BY_STEP[_model_retry_step] = frozenset(
             set(_RETRY_PARAM_KEYS_BY_STEP[_model_retry_step])
@@ -390,6 +331,13 @@ def _public_current_step(value: Any, *, step: Any) -> Optional[str]:
     """Project progress to content-free tokens before HTTP or persistence."""
 
     raw = value if isinstance(value, str) else ""
+    if raw.startswith("write:"):
+        return "review" if raw.startswith("write:review-") else "write"
+    if raw.startswith("debate:"):
+        nested = raw.removeprefix("debate:")
+        if nested in {"debate-decisions", "debate-ballot", "debate-outline"} or re.fullmatch(r"debate-round-[0-9]{1,3}", nested):
+            return nested
+        return "debate"
     if raw in _PUBLIC_CURRENT_STEP_EXACT:
         return raw
     if raw.startswith("extract:"):
@@ -1688,19 +1636,11 @@ def _budget_guard(params: Dict[str, Any]) -> "tuple[float, Optional[Callable[[],
       caller can settle the final cost for its result summary.
     """
     from ..book_runner import _llm_log_line_count
-    from ..cost_estimator import estimate_cost_since
+    from ..cost_estimator import pipeline_budget_check
 
     budget_cny = _float_param(params, "budget_cny", _default_budget_cny())
     initial_log_lines = _llm_log_line_count()
-    budget_check: Optional[Callable[[], None]] = None
-    if budget_cny > 0:
-
-        def budget_check() -> None:
-            cost = float(estimate_cost_since(initial_log_lines).get("cost_cny", 0.0))
-            if cost > budget_cny:
-                raise BudgetExceeded(budget_cny=budget_cny, cost_cny=cost)
-
-    return budget_cny, budget_check, initial_log_lines
+    return budget_cny, pipeline_budget_check(budget_cny, initial_log_lines), initial_log_lines
 
 
 def _review_budget_cny() -> float:
@@ -1984,20 +1924,13 @@ def _step_prepare_import(
     from ..workspace_lock import acquire_write_lock
 
     with acquire_write_lock(source="web-prepare-import"):
-        progress_cb("normalize", 0.0)
-        normalized = normalize_all()
-        progress_cb("split", 0.5)
-        chapters = split_all()
-        if not chapters:
-            raise ValueError(
-                "uploaded text produced 0 chapters after split; no recognizable "
-                "chapter headings (第N章 / Chapter N) were found"
-            )
-        progress_cb("done", 1.0)
+        progress = PipelineProgress(("normalize", "split"), progress_cb)
+        prepared = auto_pipeline.prepare_source(progress)
+        progress.done()
         return {
             "status": "succeeded",
-            "normalized": len(normalized) if isinstance(normalized, list) else None,
-            "chapters": len(chapters),
+            "normalized": len(prepared["normalize"]) if isinstance(prepared["normalize"], list) else None,
+            "chapters": len(prepared["split"]),
         }
 
 
@@ -2421,7 +2354,7 @@ def _worker(job_id: str, expected_identity: Any = None) -> None:
             from ..book_runner import _llm_log_line_count
             from ..cost_estimator import estimate_cost_since
 
-            model_step = step in NOVEL_MODEL_REQUEST_DEFAULTS
+            model_step = step in MODEL_STEPS
             initial_log_lines = _llm_log_line_count()
 
             def _known_job_cost() -> float:
@@ -2548,7 +2481,7 @@ def _worker(job_id: str, expected_identity: Any = None) -> None:
 
         reason = (
             public_llm_failure_reason(exc)
-            if step in NOVEL_MODEL_REQUEST_DEFAULTS
+            if step in MODEL_STEPS
             else "task_failed"
         )
         projection = exception_projection(exc, reason=reason)
@@ -2717,7 +2650,7 @@ def start_job(workspace: str, step: str, params: Optional[Dict[str, Any]] = None
     if not is_known_step(step):
         raise ValueError(f"unknown step: {step}")
     model_configs: Dict[str, Dict[str, Any]] | None = None
-    if step in NOVEL_MODEL_REQUEST_DEFAULTS:
+    if step in MODEL_STEPS:
         from ..config import get_model_config
 
         model_configs = {task: dict(get_model_config(task)) for task in _MODEL_TASKS}
@@ -2775,23 +2708,7 @@ def start_job(workspace: str, step: str, params: Optional[Dict[str, Any]] = None
         from ..start_point import get_start_chapter_id
 
         has_start = bool(get_start_chapter_id())
-    if step in {"prepare-greenfield", "auto-pipeline-greenfield", "expand-premise"} and requires_start:
-        raise RuntimeError("creation_mode_conflict:continuation_requires_start_point")
-    if step in {"prepare-import", "rebuild-for-start"} and not requires_start:
-        raise RuntimeError("creation_mode_conflict:greenfield_has_no_import_start")
-    start_gated_steps = {
-        "extract", "compress", "bootstrap", "apply-bootstrap", "debate",
-        "plan-chapters", "write-book", "review-chapter", "draft-once-dev",
-        "rebuild-for-start",
-    }
-    if requires_start and not has_start and step in start_gated_steps:
-        raise RuntimeError("creation_mode_conflict:start_point_required")
-    if step in {"plan-chapters", "write-book"}:
-        if "require_start_point" in params:
-            supplied = params.get("require_start_point")
-            if type(supplied) is not bool or supplied != requires_start:
-                raise RuntimeError("creation_mode_conflict:require_start_point")
-        params["require_start_point"] = requires_start
+    params = bind_creation_mode(step, params, requires_start=requires_start, has_start=has_start)
 
     with _WORKSPACE_LOCK:
         if workspace in _WORKSPACE_JOBS:

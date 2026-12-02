@@ -1,8 +1,10 @@
 import io
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -17,12 +19,63 @@ class CliIntegrationTests(unittest.TestCase):
                 main.main()
             return buf.getvalue()
 
+    def test_workspace_is_checked_after_loading_configuration(self) -> None:
+        def inject_workspace():
+            os.environ.setdefault("WORKSPACE_NAME", "configured-book")
+
+        with patch.dict(os.environ), patch("src.config.load_dotenv_if_available", side_effect=inject_workspace), \
+                patch("src.paths.probe_workspace_identity", return_value=None) as probe, \
+                patch("src.cli.diagnostics.status_command") as status, redirect_stderr(io.StringIO()):
+            os.environ.pop("WORKSPACE_NAME", None)
+            for argv, expected in ((["status"], "configured-book"), (["--book", "explicit-book", "status"], "explicit-book")):
+                with self.subTest(argv=argv), self.assertRaises(SystemExit) as stopped:
+                    self.run_cli(argv)
+                self.assertEqual(stopped.exception.code, 2)
+                probe.assert_called_with(expected)
+            status.assert_not_called()
+
+    def test_auto_pipeline_cli_rejects_invalid_range_before_preparation(self) -> None:
+        with patch("src.auto_pipeline._run_prepare_steps") as prepare, redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit) as stopped:
+                self.run_cli(["auto-pipeline", "--chapters", "2", "--plan-chapters", "1"])
+            self.assertEqual(stopped.exception.code, 2)
+            prepare.assert_not_called()
+
+    def test_cli_can_parse_commands_without_loading_model_or_web_services(self) -> None:
+        result = subprocess.run(
+            [
+                sys.executable, "-c",
+                "import main, sys\n"
+                "args = main.build_parser().parse_args(['write-book'])\n"
+                "assert callable(args.handler)\n"
+                "assert not {'src.llm_client', 'litellm', 'src.web.server'} & sys.modules.keys()",
+            ],
+            cwd=Path(main.__file__).parent,
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    def test_write_and_readiness_forward_the_same_range_and_gates(self) -> None:
+        options = ["--chapters", "7", "--resume-from", "4", "--replan-every", "2",
+                   "--allow-missing-start-point", "--skip-external-review", "--tier", "mid"]
+        expected = {
+            "chapters": 7, "resume_from": 4, "replan_every": 2, "require_plan": True,
+            "require_start_point": False, "require_external_review": False, "tier": "mid",
+        }
+        with patch("src.book_runner.check_write_readiness", return_value={}) as readiness:
+            self.run_cli(["write-readiness", *options])
+        readiness.assert_called_once_with(**expected)
+        with patch("src.book_runner.run_write_book", return_value={}) as write:
+            self.run_cli(["write-book", *options])
+        for field, value in expected.items():
+            self.assertEqual(write.call_args.kwargs[field], value, field)
+
     def test_status_manifest_review_and_cost_commands_dispatch(self) -> None:
-        with patch("main.status_report", return_value="# status\n"):
+        with patch("src.observability.status_report", return_value="# status\n"):
             self.assertIn("# status", self.run_cli(["status"]))
-        with patch("main.generate_manifest_report", return_value="data/chapter_manifest.md"):
+        with patch("src.observability.generate_manifest_report", return_value="data/chapter_manifest.md"):
             self.assertIn("Manifest report written", self.run_cli(["manifest-report"]))
-        with patch("main.generate_review_summary") as mock_summary:
+        with patch("src.observability.generate_review_summary") as mock_summary:
             class FakePath:
                 def read_text(self, encoding="utf-8"):
                     return "# review\n"
@@ -32,10 +85,10 @@ class CliIntegrationTests(unittest.TestCase):
 
             mock_summary.return_value = ({}, FakePath())
             self.assertIn("# review", self.run_cli(["review-summary"]))
-        with patch("main.check_report_snapshots", return_value={"checked": ["a.md"], "updated": False, "ok": True, "mismatches": {}}):
+        with patch("src.observability.check_report_snapshots", return_value={"checked": ["a.md"], "updated": False, "ok": True, "mismatches": {}}):
             self.assertIn("Report snapshots OK", self.run_cli(["check-reports"]))
         with patch(
-            "main.check_manifest_integrity",
+            "src.observability.check_manifest_integrity",
             return_value={
                 "chapters": 1,
                 "volumes": {"v": 1},
@@ -47,7 +100,7 @@ class CliIntegrationTests(unittest.TestCase):
         ):
             self.assertIn("Manifest Check", self.run_cli(["check-manifest"]))
         with patch(
-            "main.estimate_cost",
+            "src.cost_estimator.estimate_cost",
             return_value={
                 "chapters": 0,
                 "source_chars": 0,
@@ -65,11 +118,11 @@ class CliIntegrationTests(unittest.TestCase):
             },
         ):
             self.assertIn("Cost Estimate", self.run_cli(["estimate-cost"]))
-        with patch("main.run_preflight", return_value={"status": "ok", "fatal": [], "warn": [], "info": [], "next_steps": ["next"]}):
+        with patch("src.preflight.run_preflight", return_value={"status": "ok", "fatal": [], "warn": [], "info": [], "next_steps": ["next"]}):
             self.assertIn("PREFLIGHT: ok", self.run_cli(["preflight"]))
 
     def test_check_reports_exits_nonzero_on_drift(self) -> None:
-        with patch("main.check_report_snapshots") as check:
+        with patch("src.observability.check_report_snapshots") as check:
             check.return_value = {
                 "checked": ["a.md"],
                 "updated": False,
@@ -81,7 +134,7 @@ class CliIntegrationTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 1)
 
     def test_check_manifest_exits_nonzero_on_errors(self) -> None:
-        with patch("main.check_manifest_integrity") as check:
+        with patch("src.observability.check_manifest_integrity") as check:
             check.return_value = {
                 "chapters": 1,
                 "volumes": {"v": 1},
@@ -96,7 +149,7 @@ class CliIntegrationTests(unittest.TestCase):
 
     def test_preflight_exits_nonzero_on_fatal(self) -> None:
         with patch(
-            "main.run_preflight",
+            "src.preflight.run_preflight",
             return_value={"status": "fail", "fatal": ["bad"], "warn": [], "info": [], "next_steps": ["fix"]},
         ):
             with self.assertRaises(SystemExit) as raised:
@@ -104,10 +157,10 @@ class CliIntegrationTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, 1)
 
     def test_run_all_small_mock_dispatches_steps(self) -> None:
-        with patch("main.normalize_all") as normalize, patch("main.split_all") as split, patch(
-            "main.extract_all"
-        ) as extract, patch("main.compress_all") as compress, patch("main.run_debate") as debate, patch(
-            "main.write_chapters"
+        with patch("src.text_normalizer.normalize_all") as normalize, patch("src.chapter_splitter.split_all") as split, patch(
+            "src.extractor.extract_all"
+        ) as extract, patch("src.compressor.compress_all") as compress, patch("src.debater.run_debate") as debate, patch(
+            "src.writer.write_chapters"
         ) as write:
             self.run_cli(["run-all", "--extract-limit", "2", "--chapters", "1", "--force"])
         normalize.assert_called_once()
@@ -128,10 +181,10 @@ class CliIntegrationTests(unittest.TestCase):
                 (Path("data") / "normalized_texts" / "book.txt").write_text("text", encoding="utf-8")
                 (Path("data") / "chapter_manifest.json").write_text("[]", encoding="utf-8")
                 order = []
-                with patch("main.extract_all", side_effect=lambda **kwargs: order.append("extract")) as extract, patch(
-                    "main.compress_all", side_effect=lambda: order.append("compress")
+                with patch("src.extractor.extract_all", side_effect=lambda **kwargs: order.append("extract")) as extract, patch(
+                    "src.compressor.compress_all", side_effect=lambda: order.append("compress")
                 ), patch(
-                    "main.bootstrap_all",
+                    "src.auto_bootstrap.bootstrap_all",
                     side_effect=lambda force=False: order.append("bootstrap")
                     or {
                         "global_facts": {"name": "global_facts", "status": "written", "path": "p", "data": {"facts": []}},
@@ -161,8 +214,8 @@ class CliIntegrationTests(unittest.TestCase):
                 (Path("data") / "normalized_texts").mkdir(parents=True)
                 (Path("data") / "normalized_texts" / "book.txt").write_text("text", encoding="utf-8")
                 (Path("data") / "chapter_manifest.json").write_text("[]", encoding="utf-8")
-                with patch("main.extract_all") as extract, patch("main.compress_all"), patch(
-                    "main.bootstrap_all",
+                with patch("src.extractor.extract_all") as extract, patch("src.compressor.compress_all"), patch(
+                    "src.auto_bootstrap.bootstrap_all",
                     return_value={
                         "global_facts": {"name": "global_facts", "status": "written", "path": "p", "data": {"facts": []}},
                         "entity_graph": {"name": "entity_graph", "status": "written", "path": "p", "data": {}},
@@ -187,7 +240,7 @@ class CliIntegrationTests(unittest.TestCase):
         workflow.
         """
 
-        with patch("main.run_debate") as run_debate:
+        with patch("src.debater.run_debate") as run_debate:
             self.run_cli(["debate", "--topic", "雪后山门"])
             run_debate.assert_called_once_with(topic="雪后山门", force=False)
             run_debate.reset_mock()

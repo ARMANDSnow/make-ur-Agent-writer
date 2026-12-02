@@ -51,6 +51,36 @@ class AutoPipelineTests(unittest.TestCase):
     def _ws_path(self, rel: str) -> Path:
         return paths.WORKSPACE_DIR / "autopipe_test" / rel
 
+    def test_bad_inputs_cannot_start_preparation(self) -> None:
+        from unittest.mock import patch
+        from src.auto_pipeline import AutoPipelineInputError
+
+        invalid = (
+            {"target_chapters": 0}, {"target_chapters": 2001}, {"target_chapters": True}, {"target_chapters": 1.0},
+            {"plan_chapters_target": False}, {"plan_chapters_target": 2001}, {"plan_chapters_target": 1.5},
+            {"target_chapters": 2, "plan_chapters_target": 1},
+            {"extract_limit": 0}, {"extract_limit": 100001}, {"extract_limit": True}, {"extract_limit": "１２"},
+            {"budget_cny": float("nan")}, {"force": "false"}, {"skip_extract": 1}, {"require_start_point": "false"},
+        )
+        with patch("src.auto_pipeline._run_auto_pipeline_unlocked") as run:
+            for options in invalid:
+                with self.subTest(options=options), self.assertRaises(AutoPipelineInputError):
+                    run_auto_pipeline(**options)
+            run.assert_not_called()
+
+    def test_missing_required_start_blocks_before_preparation(self) -> None:
+        from unittest.mock import patch
+        from src.auto_pipeline import AutoPipelineInputError
+
+        with patch("src.auto_pipeline._run_auto_pipeline_unlocked") as run:
+            with self.assertRaisesRegex(AutoPipelineInputError, "start point"):
+                run_auto_pipeline(require_start_point=True)
+            run.assert_not_called()
+            run_auto_pipeline(target_chapters=2000, plan_chapters_target=2000, extract_limit=None)
+            self.assertIsNone(run.call_args.kwargs["extract_limit"])
+            run_auto_pipeline(extract_limit=100000)
+            self.assertEqual(run.call_args.kwargs["extract_limit"], 100000)
+
     def test_writes_chapter_01_end_to_end(self) -> None:
         results = run_auto_pipeline(target_chapters=1, extract_limit=2, force=True)
         self.assertTrue(self._ws_path("outputs/drafts/chapter_01.md").exists())
@@ -72,6 +102,23 @@ class AutoPipelineTests(unittest.TestCase):
         # bare boundary labels in order — still holds after filtering them out.
         step_labels = [name for name, _ in seen if ":" not in name and name != "done"]
         self.assertEqual(step_labels, list(STEPS))
+
+    def test_cancellation_inside_debate_stops_before_planning(self) -> None:
+        from unittest.mock import patch
+
+        class UserCancelled(Exception):
+            pass
+
+        def cancel_in_debate(step: str, fraction: float) -> None:
+            if step.startswith("debate:"):
+                self.assertGreaterEqual(fraction, 6 / len(STEPS))
+                self.assertLessEqual(fraction, 7 / len(STEPS))
+                raise UserCancelled
+
+        with patch("src.auto_pipeline.generate_chapter_plan") as planner:
+            with self.assertRaises(UserCancelled):
+                run_auto_pipeline(target_chapters=1, force=True, progress_cb=cancel_in_debate)
+            planner.assert_not_called()
 
     def test_propagates_underlying_exception(self) -> None:
         """Removing the raw txt forces an early failure that must

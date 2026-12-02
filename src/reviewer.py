@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -10,12 +11,16 @@ from .config import ROOT, load_config
 from .entities import PROMPT_ENTITY_STATE_LIMIT, load_entity_graph, render_active_state
 from .linter import NovelLinter
 from .llm_client import LLMClient, raise_if_terminal_llm_failure
+from .review_policy import (
+    _agent_weighted_score, _coerce_score, _weighted_panel_score,
+    aggregate_panel, has_hard_synthetic_reject,
+)
 from .safe_errors import safe_exception_text, safe_exception_type_name
 from .manual_facts import global_facts_summary
 from .persona_loader import load_personas, render_agent_fields
 from .schemas import AgentReview, RewriteSuggestion, model_to_dict
 from .state import log_event
-from .utils import ensure_dir, extract_json_object, write_json
+from .utils import ensure_dir, extract_json_object, read_json_optional, write_json
 
 
 # Legacy constant — kept for iter 014-016 test backward compat.
@@ -75,35 +80,6 @@ def _relationship_checklist_issue() -> Dict[str, str]:
         "severity": "major",
         "anchor": "",
     }
-
-
-def _coerce_score(value: Any) -> Optional[float]:
-    """iter078 P1-1: defensive score parsing shared by the sub-score
-    nesting repair and the weighted aggregation.
-
-    Accepts int / float / numeric strings (``"8"``, ``"7.5"`` — LLMs
-    routinely quote numbers in JSON; dropping them used to fall back to
-    the neutral default 7, a fail-open). Rejects bool (``float(True)``
-    is 1.0 and poisons the average silently), non-finite values
-    (``int(nan)`` raises ValueError / ``int(inf)`` raises OverflowError
-    and used to crash the whole review inside the nesting repair), and
-    anything unparsable (``"high"``, ``"8/10"`` — no fuzzy parsing).
-    Clamps to the 0-10 scale. Returns None when the value is unusable.
-    """
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        num = float(value)
-    elif isinstance(value, str):
-        try:
-            num = float(value.strip())
-        except (TypeError, ValueError):
-            return None
-    else:
-        return None
-    if not math.isfinite(num):
-        return None
-    return max(0.0, min(10.0, num))
 
 
 def _repair_agent_review_dict(raw: Any, agent_name: str, enforce_relationship_checklist: Any = True) -> Dict[str, Any]:
@@ -338,32 +314,6 @@ def _simple_verdict_fallback(
         "score": 6,
         "scores": {"plot": 6, "prose": 6, "fidelity": 6},
     }
-
-
-def _agent_weighted_score(review: Dict[str, Any]) -> float:
-    # iter078 P1-1: scores here are usually pydantic-validated ints, but
-    # fallback / synthetic review dicts bypass AgentReview — run every
-    # value through _coerce_score so NaN/Inf can never reach the average
-    # (NaN propagates through sum and makes every >= comparison False).
-    scores = review.get("scores")
-    if isinstance(scores, dict):
-        plot = _coerce_score(scores.get("plot", 0))
-        prose = _coerce_score(scores.get("prose", 0))
-        fidelity = _coerce_score(scores.get("fidelity", 0))
-        if None not in (plot, prose, fidelity):
-            if (plot, prose, fidelity) != (7.0, 7.0, 7.0) or review.get("score") in (None, 7):
-                return plot * 0.4 + prose * 0.3 + fidelity * 0.3
-    coerced = _coerce_score(review.get("score", 0))
-    return 0.0 if coerced is None else coerced
-
-
-def _weighted_panel_score(reviews: List[Dict[str, Any]]) -> float:
-    if not reviews:
-        return 0.0
-    total = sum(_agent_weighted_score(r) for r in reviews)
-    if not math.isfinite(total):
-        return 0.0
-    return round(total / len(reviews), 2)
 
 
 # iter065 #6a：计划履约 reviewer（确定性，零 LLM）。writer prompt 把
@@ -798,36 +748,7 @@ def review_text(
             }
         )
 
-    # Iter 042: full 5-agent panels use tier-aware aggregation
-    # (approve_count + panel_score). Test-only custom panels with fewer
-    # than 5 agents keep the old substantive verdict semantics so legacy
-    # unit tests that patch a one-agent panel remain meaningful.
-    panel_reviews = [
-        r
-        for r in reviews
-        if not r.get("_synthetic") and r.get("verdict") in ("Approve", "Reject")
-    ]
-    approve_count = sum(1 for r in panel_reviews if r.get("verdict") == "Approve")
-    panel_score = _weighted_panel_score(panel_reviews)
-    # iter078 P1-1 defensive: after the _coerce_score guards a non-finite
-    # panel score should be unreachable; if it ever appears, fail closed
-    # with a recorded reason instead of the silent NaN >= threshold Reject.
-    non_finite_panel_score = not math.isfinite(panel_score)
-    if non_finite_panel_score:
-        panel_score = 0.0
-    hard_synthetic_reject = any(
-        r.get("_synthetic") and r.get("verdict") == "Reject" for r in reviews
-    )
-    if hard_synthetic_reject or not panel_reviews:
-        verdict = "Reject"
-    elif len(agents) < 5:
-        verdict = "Reject" if any(r.get("verdict") == "Reject" for r in panel_reviews) else "Approve"
-    else:
-        thresholds = review_tier.thresholds_for(resolved_tier)
-        if approve_count >= thresholds.min_approve_count and panel_score >= thresholds.min_panel_score:
-            verdict = "Approve"
-        else:
-            verdict = "Reject"
+    panel = aggregate_panel(reviews, panel_size=len(agents), thresholds=tier_thresholds)
     # Iter 024 P1: advisor agents (non-voting). Run after voting agents
     # so they see lint + review issues as context. Output structured
     # RewriteSuggestion list joined into report["rewrite_suggestions"].
@@ -961,48 +882,24 @@ def review_text(
         "lint_issues": lint_issues,
         "agent_reviews": reviews,
         "rewrite_suggestions": rewrite_suggestions,
-        "verdict": verdict,
+        "verdict": panel.verdict,
         # iter076 HIGH#1：显式区分确定性硬拦（plan_compliance / deterministic_relations
         # 的 synthetic Reject）与面板投票 soft Reject——book_runner 的 panel_block_policy
         # 只对 soft 放行 caveat_continue，hard 默认必停。
-        "hard_reject": hard_synthetic_reject,
+        "hard_reject": panel.hard_reject,
         "tier": resolved_tier,
-        "panel_score": panel_score,
-        "approve_count": approve_count,
+        "panel_score": panel.score,
+        "approve_count": panel.approve_count,
         "tier_thresholds": tier_thresholds,
         "run_context": run_context or {},
         "draft_sha256": draft_sha256,
     }
-    if non_finite_panel_score:
-        report["score_warning"] = "non_finite_panel_score"
-    if reviews and not panel_reviews and not hard_synthetic_reject:
+    if reviews and not panel.votes and not panel.hard_reject:
         report["_fallback_reason"] = "(all_agents_parse_failed)"
     if persist:
         write_json(reviews_dir / f"{Path(target_name).stem}.review.json", report)
-    log_event("review", verdict.lower(), target=target_name)
+    log_event("review", panel.verdict.lower(), target=target_name)
     return report
-
-
-def has_hard_synthetic_reject(report: Any) -> bool:
-    """iter076 HIGH#1：判定一份 review report（或其 meta 拷贝）是否含确定性硬拦。
-
-    hard = 非面板投票产生的合成 Reject（``plan_compliance`` 整章抛弃计划 /
-    ``deterministic_relations`` 关系硬冲突）。新 artifact 直接带顶层
-    ``hard_reject``；老 artifact 从 ``agent_reviews`` 的 ``_synthetic``+verdict
-    派生。形状异常一律 False（fail-open，铁律④）。chapter_status 里有一份同
-    语义的内联派生（避免为这 8 行把 reviewer 的重依赖拖进轻量 triage 模块），
-    改语义时两处同步。"""
-    if not isinstance(report, dict):
-        return False
-    if isinstance(report.get("hard_reject"), bool):
-        return report["hard_reject"]
-    reviews = report.get("agent_reviews")
-    if not isinstance(reviews, list):
-        return False
-    return any(
-        isinstance(r, dict) and r.get("_synthetic") and r.get("verdict") == "Reject"
-        for r in reviews
-    )
 
 
 def _build_advisor_context_block(
@@ -1052,28 +949,19 @@ def review_target(
     # self-skips when None → byte-identical for callers that don't pass it).
     def _review_file(path: Path) -> Dict[str, Any]:
         meta_path = path.with_suffix(".meta.json")
-        run_context: Dict[str, Any] = {}
-        draft_sha256 = ""
-        if meta_path.exists():
-            try:
-                meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-                meta = {}
-            if isinstance(meta, dict):
-                ctx = meta.get("run_context")
-                if isinstance(ctx, dict):
-                    run_context = ctx
-                draft_sha256 = str(meta.get("draft_sha256") or "")
+        meta = read_json_optional(meta_path)
+        run_context = meta.get("run_context") if isinstance(meta, dict) else None
+        draft_bytes = path.read_bytes()
         report = review_text(
-            path.read_text(encoding="utf-8"),
+            draft_bytes.decode("utf-8"),
             path.name,
             enforce_relationship_checklist=enforce_relationship_checklist,
             knowledge=knowledge,
             source_chapters=source_chapters,
             scene_excerpts=scene_excerpts,
             tier=tier,
-            run_context=run_context,
-            draft_sha256=draft_sha256,
+            run_context=run_context if isinstance(run_context, dict) else {},
+            draft_sha256=hashlib.sha256(draft_bytes).hexdigest(),
             chapter_plan_item=chapter_plan_item,
         )
         report["external_review_completed"] = True

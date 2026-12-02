@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import paths
+from .chapter_manifest import chapter_slice, narrative_order, read_manifest
 from .utils import read_json, read_json_optional, sha256_data, sha256_text, write_json
 
 
@@ -48,19 +49,7 @@ def _start_path() -> Path:
 
 
 def _load_manifest() -> List[Dict[str, Any]]:
-    """Return chapter_manifest entries in canonical order. Defensive against
-    both list-form and dict-wrapped-form manifests."""
-    p = paths.chapter_manifest_path()
-    if not p.exists():
-        return []
-    # iter047B2 H1b: a corrupt manifest must fail-open (read_json would raise
-    # JSONDecodeError, crashing every start-safe KB read that resolves order).
-    data = read_json_optional(p, [])
-    if isinstance(data, list):
-        return data
-    if isinstance(data, dict):
-        return data.get("chapters", data.get("entries", []))
-    return []
+    return read_manifest(paths.chapter_manifest_path())
 
 
 def _resolve_chapter_id_from_volume(volume_id: str) -> Optional[str]:
@@ -88,7 +77,7 @@ def set_start_point(name: str) -> None:
             "chapter_manifest.json missing or empty; run `normalize + split` first."
         )
     chapter_ids = {c.get("chapter_id") for c in manifest}
-    volume_ids = {c.get("volume_id") for c in manifest}
+    volume_ids = {c["volume_id"] for c in manifest if isinstance(c.get("volume_id"), str)}
 
     if name in chapter_ids:
         data: Dict[str, str] = {"start_chapter_id": name}
@@ -129,10 +118,12 @@ def get_start_chapter_id() -> Optional[str]:
     data = read_json_optional(p, {})
     if not isinstance(data, dict):
         return None
-    if "start_chapter_id" in data and data["start_chapter_id"]:
-        return data["start_chapter_id"]
-    if "start_volume_id" in data and data["start_volume_id"]:
-        return _resolve_chapter_id_from_volume(data["start_volume_id"])
+    chapter_id = data.get("start_chapter_id")
+    if isinstance(chapter_id, str) and chapter_id:
+        return chapter_id
+    volume_id = data.get("start_volume_id")
+    if isinstance(volume_id, str) and volume_id:
+        return _resolve_chapter_id_from_volume(volume_id)
     return None
 
 
@@ -324,10 +315,11 @@ def extraction_coverage_failures(k: int = 10) -> List[str]:
     start = get_start_chapter_id()
     if not start:
         return []
-    idx = _index_of(start)
+    manifest = _load_manifest()
+    idx = narrative_order(manifest).get(start)
     if idx is None:
         return []
-    window = _load_manifest()[max(0, idx - max(1, int(k)) + 1) : idx + 1]
+    window = manifest[max(0, idx - max(1, int(k)) + 1) : idx + 1]
     extracted = paths.extracted_dir()
     missing: List[str] = []
     for entry in window:
@@ -365,14 +357,6 @@ def plan_outline_lineage_failures(
     return []
 
 
-def _index_of(chapter_id: str) -> Optional[int]:
-    """Return the manifest index of chapter_id, or ``None`` if not found."""
-    for i, c in enumerate(_load_manifest()):
-        if c.get("chapter_id") == chapter_id:
-            return i
-    return None
-
-
 def is_after_start(chapter_id: str) -> bool:
     """True iff chapter_id is **strictly** after the current start in
     manifest order.
@@ -384,13 +368,10 @@ def is_after_start(chapter_id: str) -> bool:
     start = get_start_chapter_id()
     if not start:
         return False
-    start_idx = _index_of(start)
-    if start_idx is None:
-        return False
-    ch_idx = _index_of(chapter_id)
-    if ch_idx is None:
-        return False
-    return ch_idx > start_idx
+    order = narrative_order(_load_manifest())
+    start_idx = order.get(start)
+    ch_idx = order.get(chapter_id) if isinstance(chapter_id, str) else None
+    return start_idx is not None and ch_idx is not None and ch_idx > start_idx
 
 
 def before_start_line_limit(normalized_file_name: str) -> Optional[int]:
@@ -419,12 +400,13 @@ def before_start_line_limit(normalized_file_name: str) -> Optional[int]:
     start = get_start_chapter_id()
     if not start:
         return None
-    start_idx = _index_of(start)
+    manifest = _load_manifest()
+    start_idx = narrative_order(manifest).get(start)
     if start_idx is None:
         return None
     name = Path(normalized_file_name).name
     keep_end = 0
-    for i, c in enumerate(_load_manifest()):
+    for i, c in enumerate(manifest):
         if Path(str(c.get("normalized_file", ""))).name != name:
             continue
         if i <= start_idx:
@@ -452,7 +434,7 @@ def chapters_before_start(k: int = 3) -> List[Dict[str, Any]]:
     if not start:
         return []
     manifest = _load_manifest()
-    start_idx = _index_of(start)
+    start_idx = narrative_order(manifest).get(start)
     if start_idx is None or start_idx == 0:
         return []
     start_window = max(0, start_idx - k)
@@ -473,20 +455,12 @@ def load_chapter_text(chapter_id: str) -> str:
             break
     if entry is None:
         return ""
-    src = Path(entry.get("source_file", ""))
-    if not src.is_absolute():
-        src = paths.workspace_root() / src
-    if not src.exists():
-        return ""
     try:
-        with src.open(encoding="utf-8") as f:
-            all_lines = f.readlines()
-    except (OSError, UnicodeDecodeError):
+        # Split records line numbers in normalized coordinates. Old manifests
+        # may have only source_file, for which the raw line range is retained.
+        return chapter_slice(entry, normalized=bool(entry.get("normalized_file")))
+    except (ValueError, OSError):
         return ""
-    # 1-based inclusive → 0-based slice
-    start = max(1, int(entry.get("start_line", 1))) - 1
-    end = max(start, int(entry.get("end_line", start + 1)))
-    return "".join(all_lines[start:end])
 
 
 def format_chapters_before_start_for_anchor(
@@ -513,11 +487,12 @@ def format_chapters_before_start_for_anchor(
         start = get_start_chapter_id()
         if not start:
             return ""
-        start_idx = _index_of(start)
+        manifest = _load_manifest()
+        start_idx = narrative_order(manifest).get(start)
         if start_idx is None:
             return ""
         window = max(0, start_idx - max(0, int(k)) + 1)
-        chapters = _load_manifest()[window : start_idx + 1]
+        chapters = manifest[window : start_idx + 1]
     else:
         chapters = chapters_before_start(k=k)
     if not chapters:

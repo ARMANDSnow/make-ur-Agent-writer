@@ -163,7 +163,7 @@ def read(name: str) -> Dict[str, Any]:
     if not isinstance(data, dict):
         return _conservative_default()
     workspace_type = data.get("type")
-    type_valid = workspace_type in VALID_TYPES
+    type_valid = isinstance(workspace_type, str) and workspace_type in VALID_TYPES
     if not type_valid:
         workspace_type = "novel"
     try:
@@ -182,7 +182,7 @@ def read(name: str) -> Dict[str, Any]:
             creation_mode = _infer_legacy_creation_mode(name)
             if type_valid:
                 result["_metadata_status"] = "legacy"
-        elif creation_mode not in VALID_CREATION_MODES:
+        elif not isinstance(creation_mode, str) or creation_mode not in VALID_CREATION_MODES:
             creation_mode = "continuation"
             result["_metadata_status"] = "invalid"
         result["creation_mode"] = creation_mode

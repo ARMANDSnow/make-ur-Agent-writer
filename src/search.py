@@ -42,10 +42,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import asdict, dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import chapter_splitter, kb_view, paths
+from . import kb_view, paths
+from .chapter_manifest import chapter_slice, read_manifest, read_text_lines
 
 # ---- 有界常量（集中定义，测试直接 import 断言；严禁静默截断）--------------------
 MIN_QUERY_LEN = 1          # strip 后 < 1 → 空结果（不报错）
@@ -185,38 +187,12 @@ def _scan_unit(
 
 
 def _search_original(needle_lower: str) -> List[SearchHit]:
-    try:
-        manifest = chapter_splitter.load_manifest()   # manifest 缺失 → FileNotFoundError
-    except Exception:
-        return []
-    # iter076（codex 审查 iter075 #1）：manifest 是可编辑 JSON，normalized_file 不可
-    # 直接信任——resolve 后必须落在本 workspace 的 normalized_texts/ 内（resolve 同时
-    # 消解 symlink），越界条目按坏章跳过，杜绝借 manifest 读 workspace 外任意文件。
-    try:
-        normalized_root = paths.normalized_dir().resolve()
-    except Exception:
-        return []
+    manifest = read_manifest(paths.chapter_manifest_path())
+    read_lines = lru_cache(maxsize=1)(read_text_lines)
     hits: List[SearchHit] = []
-    # normalized_file 级读缓存：多章共享一卷文件时把 N 次全文件 IO 降到 1 次。
-    line_cache: Dict[str, Optional[List[str]]] = {}
     for entry in manifest:
-        if not isinstance(entry, dict):
-            continue
         try:
-            nf = str(entry["normalized_file"])
-            if nf not in line_cache:
-                try:
-                    resolved = Path(nf).resolve()
-                    resolved.relative_to(normalized_root)   # 越界 → ValueError → 跳过
-                    line_cache[nf] = resolved.read_text(encoding="utf-8").splitlines()
-                except (OSError, UnicodeDecodeError, ValueError):
-                    line_cache[nf] = None
-            lines = line_cache[nf]
-            if lines is None:
-                continue
-            start = int(entry["start_line"]) - 1
-            end = int(entry["end_line"])
-            text = "\n".join(lines[start:end])
+            text = chapter_slice(entry, normalized=True, read_lines=read_lines)
             cid = str(entry.get("chapter_id") or "")
             hit = _scan_unit(
                 text,

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import time
+import tempfile
 from collections import deque
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional, Set
+from typing import Any, BinaryIO, Callable, Deque, Dict, List, Optional, Set
 
 try:
     from tqdm import tqdm
@@ -13,7 +15,8 @@ except Exception:
     def tqdm(iterable, **_: object):  # type: ignore[no-redef]
         return iterable
 
-from . import paths
+from . import paths, workspace_files
+from .chapter_manifest import read_text_lines, validate_chapter_identity, validate_extraction_metadata
 from .chapter_splitter import chapter_text, load_manifest
 from .config import ROOT, load_config
 from .llm_client import LLMClient, _is_transient, raise_if_terminal_llm_failure
@@ -291,13 +294,44 @@ def _rolling_path(volume_id: str) -> Path:
     return _rolling_dir() / f"{volume_id}.json"
 
 
+def _artifact_json(path: Path) -> Optional[dict]:
+    relative = path.relative_to(paths.workspace_root()).as_posix()
+    try:
+        text = workspace_files.read_text(
+            paths.workspace_name() or "", relative, max_bytes=64 * 1024 * 1024, errors="strict",
+        )
+    except FileNotFoundError:
+        return None
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        raise ValueError("invalid extraction artifact JSON") from None
+    if not isinstance(value, dict):
+        raise ValueError("invalid extraction artifact")
+    return value
+
+
+def _cached_extraction(chapter_id: str, volume_id: str) -> Optional[dict]:
+    data = _artifact_json(_output_path(chapter_id))
+    if data is not None and (
+        not isinstance(data.get("summary"), str)
+        or data.get("chapter_id", chapter_id) != chapter_id
+        or data.get("volume_id", volume_id) != volume_id
+    ):
+        raise ValueError("invalid cached extraction")
+    return data
+
+
 def _load_rolling_state(volume_id: str) -> Dict[str, Any]:
-    data = read_json(_rolling_path(volume_id), {})
-    return {
-        "previous_summaries": list(data.get("previous_summaries", [])),
-        "previous_chapter_ids": list(data.get("previous_chapter_ids", [])),
-        "volume_summary": str(data.get("volume_summary", "")),
-    }
+    data = _artifact_json(_rolling_path(volume_id)) or {}
+    summaries = data.get("previous_summaries", [])
+    chapter_ids = data.get("previous_chapter_ids", [])
+    volume_summary = data.get("volume_summary", "")
+    if (data.get("volume_id", volume_id) != volume_id or not isinstance(volume_summary, str)
+            or not isinstance(summaries, list) or not all(isinstance(item, str) for item in summaries)
+            or not isinstance(chapter_ids, list) or not all(isinstance(item, str) for item in chapter_ids)):
+        raise ValueError("invalid rolling extraction state")
+    return {"previous_summaries": summaries, "previous_chapter_ids": chapter_ids, "volume_summary": volume_summary}
 
 
 def _save_rolling_state(
@@ -403,6 +437,42 @@ def extract_all(
     if limit:
         manifest = manifest[:limit]
 
+    # Freeze validated chapter slices before any provider call. The temporary
+    # file closes on cancellation, model failure and normal completion.
+    with tempfile.TemporaryFile(mode="w+b") as snapshot:
+        offsets = _snapshot_chapters(manifest, snapshot, force=force)
+        initial_rolling = {volume_id: _load_rolling_state(volume_id)
+                           for volume_id in dict.fromkeys(entry["volume_id"] for entry in manifest)}
+        return _extract_prepared_batch(
+            manifest, snapshot, offsets, initial_rolling, force=force, raise_on_failure=raise_on_failure,
+            no_chunk=no_chunk, per_chapter_attempts=per_chapter_attempts, progress_cb=progress_cb,
+        )
+
+
+def _snapshot_chapters(manifest: List[dict], snapshot: BinaryIO, *, force: bool) -> Dict[str, tuple[int, int]]:
+    offsets = {}
+    seen_ids = set()
+    read_lines = lru_cache(maxsize=1)(read_text_lines)
+    for entry in manifest:
+        validate_chapter_identity(entry)
+        chapter_id = entry["chapter_id"]
+        if chapter_id in seen_ids:
+            raise ValueError("duplicate chapter identity in extraction batch")
+        seen_ids.add(chapter_id)
+        if not force and _cached_extraction(chapter_id, entry["volume_id"]) is not None:
+            continue
+        validate_extraction_metadata(entry)
+        data = chapter_text(entry, read_lines=read_lines).encode("utf-8")
+        offsets[chapter_id] = (snapshot.tell(), len(data))
+        snapshot.write(data)
+    return offsets
+
+
+def _extract_prepared_batch(
+    manifest: List[dict], snapshot: BinaryIO, offsets: Dict[str, tuple[int, int]], initial_rolling: dict, *,
+    force: bool, raise_on_failure: bool, no_chunk: bool, per_chapter_attempts: Optional[int],
+    progress_cb: Optional[Callable[[str, float], None]],
+) -> List[Dict[str, Any]]:
     client = LLMClient("extract")
     extract_settings = _extract_settings()
     # iter055 轨C: --no-chunk 把 bypass 抬到极大值 → 每章必走单调用分支(规避分块边界
@@ -434,12 +504,12 @@ def extract_all(
         out_path = _output_path(chapter_id)
         vid = str(entry["volume_id"])
         if vid not in previous_summaries_by_volume:
-            rolling = _load_rolling_state(vid)
+            rolling = initial_rolling.pop(vid)
             previous_summaries_by_volume[vid] = deque(rolling["previous_summaries"], maxlen=rolling_items)
             previous_chapter_ids_by_volume[vid] = deque(rolling["previous_chapter_ids"], maxlen=rolling_items)
             volume_summary[vid] = rolling["volume_summary"]
-        if out_path.exists() and not force:
-            data = read_json(out_path, {})
+        data = None if force else _cached_extraction(chapter_id, vid)
+        if data is not None:
             results.append(data)
             previous_summaries_by_volume.setdefault(vid, deque(maxlen=rolling_items)).append(data.get("summary", ""))
             previous_chapter_ids_by_volume.setdefault(vid, deque(maxlen=rolling_items)).append(chapter_id)
@@ -454,7 +524,11 @@ def extract_all(
             )
             continue
 
-        text = chapter_text(entry)
+        if chapter_id not in offsets:
+            raise ValueError("cached extraction changed during batch")
+        offset, size = offsets[chapter_id]
+        snapshot.seek(offset)
+        text = snapshot.read(size).decode("utf-8")
         started_at = time.monotonic()  # iter055 轨D: 每章计时,暴露慢/挂起章(tunnel 卡到超时)
         try:
             data = _extract_chapter_with_retry(

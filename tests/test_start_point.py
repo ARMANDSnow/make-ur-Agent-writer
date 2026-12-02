@@ -77,6 +77,22 @@ class StartPointTests(unittest.TestCase):
             os.environ["WORKSPACE_NAME"] = self._old_ws_env
         shutil.rmtree(self.tmpdir, ignore_errors=True)
 
+    def test_legacy_manifest_order_shared_with_extraction_and_knowledge(self) -> None:
+        from src import chapter_splitter, kb_view, start_point
+
+        path = self.ws_root / "data" / "chapter_manifest.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        for key in ("chapters", "entries"):
+            with self.subTest(key=key):
+                path.write_text(json.dumps({key: rows}), encoding="utf-8")
+                self.assertEqual(chapter_splitter.load_manifest(), rows)
+                self.assertEqual(start_point._load_manifest(), rows)
+                self.assertEqual(kb_view._manifest_order()["v2_ch001"], 3)
+        path.write_text(json.dumps({"chapters": rows + [False]}), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            chapter_splitter.load_manifest()
+        self.assertEqual(start_point._load_manifest(), rows)
+
     def test_default_no_start_returns_none(self) -> None:
         self.assertIsNone(self.start_point.get_start_chapter_id())
         self.assertFalse(self.start_point.is_after_start("v1_ch003"))

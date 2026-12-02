@@ -36,7 +36,9 @@ from .cli_apply_bootstrap import apply_bootstrap
 from .compressor import compress_all
 from .debater import run_debate
 from .extractor import extract_all
+from .pipeline_progress import PipelineProgress, ProgressCallback
 from .plot_planner import generate_chapter_plan
+from .run_params import INT_CAPS, MAX_EXTRACT_CHAPTERS, validate_float, validate_strict_int
 from .safe_errors import safe_exception_text
 from .text_normalizer import normalize_all
 from .writer import write_chapters
@@ -58,7 +60,18 @@ STEPS = (
 )
 
 
-ProgressCallback = Callable[[str, float], None]
+def prepare_source(progress: PipelineProgress) -> Dict[str, Any]:
+    """Normalize and split the source before any model-backed step."""
+    progress.begin("normalize")
+    normalized = normalize_all()
+    progress.begin("split")
+    chapters = split_all()
+    if not chapters:
+        raise ValueError(
+            "uploaded text produced 0 chapters after split; no recognizable "
+            "chapter headings (第N章 / Chapter N) were found"
+        )
+    return {"normalize": normalized, "split": chapters}
 
 
 def _run_prepare_steps(
@@ -89,41 +102,10 @@ def _run_prepare_steps(
     appending debate / plan-chapters / write to the same dict.
     """
 
-    results: Dict[str, Any] = {}
+    progress = PipelineProgress(STEPS, progress_cb, total=total)
+    results = prepare_source(progress)
 
-    def _notify(step: str, index: int) -> None:
-        if progress_cb is not None:
-            progress_cb(step, index / total)
-
-    # iter068 (Cluster B): map a step's inner [0,1] progress onto its slot in
-    # the overall bar so extract/compress/bootstrap report sub-progress
-    # (``extract:ch003`` …) instead of a long stall at the coarse boundary.
-    # Sub-labels carry a ``:`` so the STEPS-contract test can filter them out
-    # (the 6 bare boundary _notify labels above are unchanged). Returns None
-    # when there's no outer progress_cb → byte-identical legacy path.
-    def _sub(stage_index: int):
-        if progress_cb is None:
-            return None
-        return lambda lbl, frac: progress_cb(lbl, (stage_index + frac) / total)
-
-    _notify("normalize", 0)
-    results["normalize"] = normalize_all()
-
-    _notify("split", 1)
-    results["split"] = split_all()
-    if not results["split"]:
-        # iter059 #3: split produced 0 chapters — the uploaded text has no
-        # recognizable chapter headings (第N章 / Chapter N). Fail loudly here
-        # with a clear message rather than letting load_manifest raise the
-        # cryptic "chapter manifest not found" downstream. The wizard's
-        # synchronous probe normally rejects this first (with workspace
-        # rollback); this is the backstop for paths that bypass the wizard.
-        raise ValueError(
-            "uploaded text produced 0 chapters after split; no recognizable "
-            "chapter headings (第N章 / Chapter N) were found"
-        )
-
-    _notify("extract", 2)
+    progress.begin("extract")
     if skip_extract:
         results["extract"] = {"skipped": True}
     else:
@@ -134,18 +116,18 @@ def _run_prepare_steps(
         # rebuild_for_start, which already opts in.
         results["extract"] = extract_all(
             volume="all", limit=extract_limit, force=force, raise_on_failure=True,
-            progress_cb=_sub(2),
+            progress_cb=progress.within("extract"),
         )
         if budget_check is not None:
             budget_check()  # iter058 #1: stop before compress if extract blew the cap
 
-    _notify("compress", 3)
-    results["compress"] = compress_all(progress_cb=_sub(3))
+    progress.begin("compress")
+    results["compress"] = compress_all(progress_cb=progress.within("compress"))
     if budget_check is not None:
         budget_check()
 
-    _notify("bootstrap", 4)
-    proposals = bootstrap_all(force=force, progress_cb=_sub(4))
+    progress.begin("bootstrap")
+    proposals = bootstrap_all(force=force, progress_cb=progress.within("bootstrap"))
     results["bootstrap"] = proposals
     if budget_check is not None:
         budget_check()
@@ -168,7 +150,7 @@ def _run_prepare_steps(
     # a real environment problem and must propagate so the user sees a
     # trace_id that points to the root cause instead of cascading
     # 'apply_failed' → opaque downstream failure 3 steps later.
-    _notify("apply-bootstrap", 5)
+    progress.begin("apply-bootstrap")
     applied: Dict[str, Any] = {}
     for name in proposals.keys():
         try:
@@ -183,9 +165,20 @@ def _run_prepare_steps(
             }
     results["apply-bootstrap"] = applied
 
-    if emit_done and progress_cb is not None:
-        progress_cb("done", 1.0)
+    if emit_done:
+        progress.done()
     return results
+
+
+class AutoPipelineInputError(ValueError):
+    """An input or start-point prerequisite prevents the pipeline from starting."""
+
+
+def _pipeline_count(value: Any, key: str, *, minimum: int, maximum: int | None) -> int:
+    error, count = validate_strict_int(value, key, minimum=minimum, maximum=maximum)
+    if error:
+        raise AutoPipelineInputError(error)
+    return count
 
 
 def run_auto_pipeline(
@@ -200,9 +193,33 @@ def run_auto_pipeline(
     budget_cny: float = 0.0,
 ) -> Dict[str, Any]:
     """Run the 9-step SOP under the workspace write lock."""
+    from . import start_point
     from .workspace_lock import acquire_write_lock
 
+    for key, value in (
+        ("force", force), ("skip_extract", skip_extract), ("require_start_point", require_start_point),
+    ):
+        if not isinstance(value, bool):
+            raise AutoPipelineInputError(f"{key} must be a boolean")
+
+    _, minimum, maximum = INT_CAPS["chapters"]
+    target_chapters = _pipeline_count(target_chapters, "target_chapters", minimum=minimum, maximum=maximum)
+    if plan_chapters_target is not None:
+        _, minimum, maximum = INT_CAPS["target_chapters"]
+        plan_chapters_target = _pipeline_count(
+            plan_chapters_target, "plan_chapters_target", minimum=minimum, maximum=maximum,
+        )
+        if plan_chapters_target < target_chapters:
+            raise AutoPipelineInputError("plan_chapters_target must cover target_chapters")
+    if extract_limit is not None:
+        extract_limit = _pipeline_count(extract_limit, "extract_limit", minimum=1, maximum=MAX_EXTRACT_CHAPTERS)
+    error, budget_cny = validate_float(budget_cny, "budget_cny")
+    if error:
+        raise AutoPipelineInputError(error)
+
     with acquire_write_lock(source="auto-pipeline"):
+        if "start_point_missing" in start_point.enforce_consistency(require_start_point=require_start_point):
+            raise AutoPipelineInputError("start point is required before auto-pipeline; run set-start-point first")
         return _run_auto_pipeline_unlocked(
             target_chapters=target_chapters,
             progress_cb=progress_cb,
@@ -252,8 +269,7 @@ def _run_auto_pipeline_unlocked(
         force: Forwarded to extract / bootstrap / write where supported.
         plan_chapters_target: Override the chapter_plan size. None lets
             the planner use its built-in default (typically 5+ for usable
-            outline depth). If you set this below ``target_chapters`` the
-            writer may run out of plan entries.
+            outline depth). An explicit plan must cover the requested chapters.
         budget_cny: Optional CNY cost ceiling. 0 (default) = uncapped and
             byte-identical to the legacy path. When > 0, cost is settled via
             ``cost_estimator.estimate_cost_since`` after each LLM-spending step
@@ -271,25 +287,12 @@ def _run_auto_pipeline_unlocked(
 
     total = len(STEPS)
 
-    # iter058 #1: optional cost ceiling, enforced between LLM-spending steps.
-    # Reuses write-book's exact primitives — estimate_cost_since derives cost_cny
-    # from the token log, so no log-schema change is needed. budget_cny<=0 keeps
-    # the legacy path byte-identical: _budget_check stays None, so no extra work
-    # or progress calls happen. On breach BudgetExceeded propagates (per the
-    # contract above) and the web layer maps it to a budget_exceeded terminal
-    # status. Imports are lazy so the no-budget / CLI path pays nothing.
-    budget_cny = float(budget_cny or 0.0)
-    _budget_check: Optional[Callable[[], None]] = None
+    from .cost_estimator import pipeline_budget_check
+    _budget_check = None
     if budget_cny > 0:
-        from .book_runner import BudgetExceeded, _llm_log_line_count
-        from .cost_estimator import estimate_cost_since
+        from .book_runner import _llm_log_line_count
 
-        _initial_log_lines = _llm_log_line_count()
-
-        def _budget_check() -> None:
-            cost = float(estimate_cost_since(_initial_log_lines).get("cost_cny", 0.0))
-            if cost > budget_cny:
-                raise BudgetExceeded(budget_cny=budget_cny, cost_cny=cost)
+        _budget_check = pipeline_budget_check(budget_cny, _llm_log_line_count())
 
     # iter 048a: steps 1-6 (normalize → apply-bootstrap) live in
     # _run_prepare_steps so the WebUI workbench can run just the prep phase
@@ -306,11 +309,8 @@ def _run_auto_pipeline_unlocked(
         budget_check=_budget_check,
     )
 
-    def _notify(step: str, index: int) -> None:
-        if progress_cb is not None:
-            progress_cb(step, index / total)
-
-    _notify("debate", 6)
+    progress = PipelineProgress(STEPS, progress_cb)
+    progress.begin("debate")
     # iter 054: debate was the ONLY pipeline step that dropped `force` —
     # plan-chapters and write below both forward it. Without this, an
     # `auto-pipeline --force` could not force a fresh debate: a stale /
@@ -320,11 +320,11 @@ def _run_auto_pipeline_unlocked(
     # guard (debater.py:237) and aborted the whole pipeline — exactly the
     # deterministic verify.sh failure. force=True archives the old trio and
     # re-debates; the default (force=False) path stays byte-identical (resume).
-    results["debate"] = run_debate(force=force)
+    results["debate"] = run_debate(force=force, progress_cb=progress.within("debate"))
     if _budget_check is not None:
         _budget_check()
 
-    _notify("plan-chapters", 7)
+    progress.begin("plan-chapters")
     plan_target = plan_chapters_target
     if plan_target is None:
         # Ensure the plan is at least as long as what we're about to
@@ -342,13 +342,15 @@ def _run_auto_pipeline_unlocked(
     if _budget_check is not None:
         _budget_check()
 
-    _notify("write", 8)
-    results["write"] = write_chapters(chapters=target_chapters, force=force)
+    progress.begin("write")
+    results["write"] = write_chapters(
+        chapters=target_chapters, force=force, progress_cb=progress.within("write"),
+        budget_check_cb=_budget_check,
+    )
     if _budget_check is not None:
         _budget_check()
 
-    if progress_cb is not None:
-        progress_cb("done", 1.0)
+    progress.done()
     return results
 
 
@@ -412,61 +414,47 @@ def rebuild_for_start(
         if needs_personas:
             labels.append("apply-personas")
         labels += ["apply-entity-graph", "apply-anchor"]
-    total = len(labels)
-    done = 0
-
-    def _step(label: str) -> None:
-        nonlocal done
-        if progress_cb is not None:
-            progress_cb(label, done / total)
-        done += 1
-
-    # iter068 (Cluster B): map extract's inner progress onto its slot (stage 0)
-    # in this 4/6-step bar so the WebUI shows ``extract:ch003`` sub-progress.
-    extract_progress = (
-        (lambda lbl, frac: progress_cb(lbl, frac / total)) if progress_cb is not None else None
-    )
+    progress = PipelineProgress(labels, progress_cb)
 
     steps: Dict[str, Any] = {}
-    _step("extract")
+    progress.begin("extract")
     # iter054c: abort loudly if any window chapter fails to extract (e.g. relay
     # outage) rather than bootstrap a base on a silently-degraded set. Chapters
     # that did extract persist on disk, so a re-run resumes only the failures.
     steps["extract"] = extract_all(
         volume="all", force=reextract, chapter_ids=window_ids, raise_on_failure=True,
-        no_chunk=no_chunk, progress_cb=extract_progress,
+        no_chunk=no_chunk, progress_cb=progress.within("extract"),
     )
     # iter068 (Cluster D): in-loop budget settle between LLM-spending stages so a
     # real model stops early on breach instead of running the whole window first.
     if budget_check is not None:
         budget_check()
-    _step("compress")
-    steps["compress"] = compress_all()
+    progress.begin("compress")
+    steps["compress"] = compress_all(progress_cb=progress.within("compress"))
     if budget_check is not None:
         budget_check()
     if needs_personas:
-        _step("bootstrap-personas")
+        progress.begin("bootstrap-personas")
         steps["bootstrap_personas"] = bootstrap_personas(force=True)
         if budget_check is not None:
             budget_check()
-    _step("bootstrap-graph")
+    progress.begin("bootstrap-graph")
     steps["bootstrap_graph"] = bootstrap_entity_graph(force=True)
     if budget_check is not None:
         budget_check()
-    _step("bootstrap-anchor")
+    progress.begin("bootstrap-anchor")
     steps["bootstrap_anchor"] = bootstrap_continuation_anchor(force=True)
     if budget_check is not None:
         budget_check()
     if apply:
         if needs_personas:
-            _step("apply-personas")
+            progress.begin("apply-personas")
             steps["apply_personas"] = apply_bootstrap("personas", confirm=True)
-        _step("apply-entity-graph")
+        progress.begin("apply-entity-graph")
         steps["apply_entity_graph"] = apply_bootstrap("entity_graph", confirm=True)
-        _step("apply-anchor")
+        progress.begin("apply-anchor")
         steps["apply_anchor"] = apply_bootstrap("continuation_anchor", confirm=True)
-    if progress_cb is not None:
-        progress_cb("done", 1.0)
+    progress.done()
     return {
         "start_chapter_id": start,
         "window_chapter_ids": sorted(window_ids),

@@ -12,7 +12,7 @@ import json
 import os
 import secrets
 import stat
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
 
 from . import paths
@@ -45,7 +45,15 @@ def _parts(relative: str) -> tuple[str, ...]:
 
 def _open_dir(workspace: str, parts: Iterable[str], *, create: bool = False) -> int:
     try:
-        current = os.open(paths.workspace_root(workspace), _directory_flags())
+        root = paths.workspace_root(workspace)
+    except (TypeError, ValueError) as exc:
+        raise WorkspaceFileError("unsafe workspace root") from exc
+    return _open_dir_at_root(root, parts, create=create)
+
+
+def _open_dir_at_root(root: Path, parts: Iterable[str], *, create: bool = False) -> int:
+    try:
+        current = os.open(root, _directory_flags())
     except (OSError, TypeError, ValueError) as exc:
         raise WorkspaceFileError("unsafe workspace root") from exc
     try:
@@ -88,6 +96,19 @@ def read_bytes(workspace: str, relative: str, *, max_bytes: int) -> bytes:
     if max_bytes < 0:
         raise ValueError("max_bytes must be non-negative")
     parent_fd, leaf = _open_parent(workspace, relative)
+    return _read_leaf(parent_fd, leaf, max_bytes=max_bytes)
+
+
+def read_bytes_at_root(root: Path, relative: str, *, max_bytes: int) -> bytes:
+    """No-follow read under an explicitly supplied local book root."""
+    if max_bytes < 0:
+        raise ValueError("max_bytes must be non-negative")
+    parts = _parts(relative)
+    parent_fd = _open_dir_at_root(root, parts[:-1])
+    return _read_leaf(parent_fd, parts[-1], max_bytes=max_bytes)
+
+
+def _read_leaf(parent_fd: int, leaf: str, *, max_bytes: int) -> bytes:
     file_fd = -1
     try:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)

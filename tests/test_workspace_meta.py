@@ -62,6 +62,18 @@ class WorkspaceMetaTests(unittest.TestCase):
         self.assertEqual(meta["creation_mode"], "continuation")
         self.assertEqual(meta["schema_version"], 2)
 
+    def test_container_values_in_metadata_disable_execution(self) -> None:
+        import json
+
+        init_workspace("invalid_meta")
+        path = workspace_meta.workspace_meta_path("invalid_meta")
+        valid = {"type": "novel", "schema_version": 2, "creation_mode": "greenfield"}
+        for key in ("type", "creation_mode"):
+            for value in ([], {}):
+                with self.subTest(key=key, value=value):
+                    path.write_text(json.dumps({**valid, key: value}), encoding="utf-8")
+                    self.assertEqual(workspace_meta.read("invalid_meta")["_metadata_status"], "invalid")
+
     def test_greenfield_round_trip(self) -> None:
         init_workspace("green", creation_mode="greenfield")
         meta = workspace_meta.read("green")

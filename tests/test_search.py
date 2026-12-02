@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import json
 import os
-import pathlib
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from src import paths, search
 from src.web.workspace_ctx import use_workspace
@@ -253,23 +253,9 @@ class SearchModuleTests(SearchBase):
 
     def test_normalized_file_read_cache(self) -> None:
         self._seed_default()   # ch001/ch002 共享 vol1.txt
-        counts: dict = {}
-        orig_read_text = pathlib.Path.read_text
-
-        def counting_read_text(self, *a, **k):
-            counts[str(self)] = counts.get(str(self), 0) + 1
-            return orig_read_text(self, *a, **k)
-
-        pathlib.Path.read_text = counting_read_text
-        try:
-            with use_workspace(self.WS):
-                search.search_workspace("路明非", sources=["original"])
-        finally:
-            pathlib.Path.read_text = orig_read_text
-        # iter076 起经 resolve 后的路径读（macOS /var → /private/var），按文件名聚合
-        # 计数对路径形态鲁棒：两章共享一卷文件 → 全程仅读一次。
-        total_reads = sum(v for k, v in counts.items() if Path(k).name == "vol1.txt")
-        self.assertEqual(total_reads, 1)
+        with use_workspace(self.WS), patch.object(search, "read_text_lines", wraps=search.read_text_lines) as read:
+            search.search_workspace("路明非", sources=["original"])
+        self.assertEqual([call.args[0].name for call in read.call_args_list].count("vol1.txt"), 1)
 
     def test_length_changing_lower_no_crash_no_misalign(self) -> None:
         # 'İ'.lower() 长度 1→2：走 display=hay_lower 分支，offset 仍精确。

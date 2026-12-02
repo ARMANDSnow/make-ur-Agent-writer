@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Tuple
 
 from . import paths
+from .chapter_manifest import chapter_slice, read_manifest, read_text_lines
 from .config import ROOT
 from .schemas import ChapterManifestEntry, model_to_dict
 from .state import log_event
@@ -203,15 +204,8 @@ def split_all(normalized_dir: Path | None = None, lang: str | None = None) -> Li
 
 
 def load_manifest() -> List[Dict[str, object]]:
-    manifest = read_json(_manifest_path(), [])
-    if not manifest:
-        raise FileNotFoundError("chapter manifest not found; run `python main.py normalize` then `python main.py split`")
-    return manifest
+    return read_manifest(_manifest_path(), required=True)
 
 
-def chapter_text(entry: Dict[str, object]) -> str:
-    path = Path(str(entry["normalized_file"]))
-    lines = path.read_text(encoding="utf-8").splitlines()
-    start = int(entry["start_line"]) - 1
-    end = int(entry["end_line"])
-    return "\n".join(lines[start:end])
+def chapter_text(entry: Dict[str, object], *, read_lines=read_text_lines) -> str:
+    return chapter_slice(entry, normalized=True, read_lines=read_lines)

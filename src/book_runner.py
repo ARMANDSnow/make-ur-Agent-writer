@@ -30,6 +30,7 @@ from .llm_client import public_llm_failure_reason
 from .preflight import run_preflight
 from .proposal_validator import validate_proposals_against_plan
 from .reviewer import review_target
+from .runner_panel import RunReviewPanel, _mark_caveat_approved, parse_panel_policy
 from .safe_errors import exception_projection, safe_exception_text, safe_exception_type_name
 from .utils import ensure_dir, read_json_optional, write_json
 from .kb_view import start_safe_knowledge
@@ -59,73 +60,7 @@ class BudgetExceeded(RuntimeError):
 
 
 def _panel_block_policy(*, emit_stderr: bool = True) -> Dict[str, Any]:
-    """iter076 HIGH#1：读 agents.yaml 的 ``panel_block_policy``。
-
-    缺失/坏值一律回落保守默认（halt / halt / 0 = 与历史行为一致：重试耗尽即停
-    全书）。枚举值宽容 ``-``/``_`` 与大小写差异。
-
-    iter077 P0-3：**显式给出但解析失败**的值不再静默回落——收集进返回值的
-    ``config_warnings``（默认同时打一行 stderr），preflight 据此前置校验；
-    「配了 caveat_continue 却 max_panel_rejections<=0」的自相矛盾组合（caveat
-    永不触发、等效 halt）同样告警。键缺失走默认**不**告警。"""
-    raw = load_config("agents.yaml").get("panel_block_policy") or {}
-    config_warnings: List[str] = []
-    if not isinstance(raw, dict):
-        config_warnings.append(
-            f"panel_block_policy 配置块应为 mapping，得到 {type(raw).__name__}：全部回落保守默认 halt/halt/0"
-        )
-        raw = {}
-
-    def _enum(key: str, allowed: tuple, default: str) -> str:
-        raw_val = raw.get(key)
-        val = str(raw_val or default).strip().lower().replace("-", "_")
-        if val in allowed:
-            return val
-        config_warnings.append(
-            f"panel_block_policy.{key}={raw_val!r} 非法（可选 {'/'.join(allowed)}）：回落 '{default}'"
-        )
-        return default
-
-    raw_max = raw.get("max_panel_rejections")
-    if isinstance(raw_max, bool):
-        # yaml 裸 true/false 会被 int() 静默变 1/0——这是配置手误不是配额。
-        config_warnings.append(
-            f"panel_block_policy.max_panel_rejections={raw_max!r} 是布尔值（yaml 手误？）：回落 0"
-        )
-        max_rejections = 0
-    else:
-        try:
-            max_rejections = int(raw_max or 0)
-        except (TypeError, ValueError):
-            config_warnings.append(
-                f"panel_block_policy.max_panel_rejections={raw_max!r} 无法解析为整数：回落 0"
-            )
-            max_rejections = 0
-        if max_rejections < 0:
-            config_warnings.append(
-                f"panel_block_policy.max_panel_rejections={raw_max!r} 为负：按 0 处理"
-            )
-            max_rejections = 0
-    policy: Dict[str, Any] = {
-        "on_soft_reject": _enum("on_soft_reject", ("halt", "caveat_continue"), "halt"),
-        "max_panel_rejections": max_rejections,
-        "on_hard_reject": _enum(
-            "on_hard_reject", ("halt", "force_once", "caveat_continue"), "halt"
-        ),
-    }
-    if (
-        "caveat_continue" in (policy["on_soft_reject"], policy["on_hard_reject"])
-        and policy["max_panel_rejections"] <= 0
-    ):
-        config_warnings.append(
-            "panel_block_policy: 配了 caveat_continue 但 max_panel_rejections<=0，"
-            "caveat 永不触发（等效 halt）；两键需一起设"
-        )
-    policy["config_warnings"] = config_warnings
-    if emit_stderr:
-        for msg in config_warnings:
-            print(f"[panel_block_policy] WARN: {msg}", file=sys.stderr)
-    return policy
+    return parse_panel_policy(load_config("agents.yaml").get("panel_block_policy"), emit_stderr=emit_stderr)
 
 
 def _budget_reserve_cfg() -> Dict[str, float]:
@@ -163,66 +98,6 @@ def _budget_reserve_cfg() -> Dict[str, float]:
 from .chapter_status import RESUMABLE_REJECT_FAILURES as _RESUMABLE_REJECT_FAILURES  # noqa: E402
 
 _is_resumable_stale_reject = is_resumable_stale_reject
-
-
-def _mark_panel_halted(drafts_dir: Path, chapter_no: int, *, reason: str) -> None:
-    """iter077 审查修复：把「重试耗尽/硬拦 → halt 停机」的分诊结论落盘到 meta。
-
-    只追加 ``panel_halted`` 字段；`_archive_chapter_artifacts`（force/caveat 后
-    重写）搬走 meta 即自然清除。resume 时 `_is_resumable_stale_reject` 据此
-    拒绝自动重写，保持 exhausted-halt 章的 BookRunBlocked 原语义。"""
-    meta_path = Path(drafts_dir) / f"chapter_{chapter_no:02d}.meta.json"
-    meta = read_json_optional(meta_path, {})
-    if not isinstance(meta, dict):
-        meta = {}
-    meta["panel_halted"] = {"reason": reason, "at": datetime.now(timezone.utc).isoformat()}
-    write_json(meta_path, meta)
-
-
-def _count_existing_caveats(drafts_dir: Path) -> int:
-    """盘面上已被 caveat 放行的章数。
-
-    审查 A2a：caveat 预算必须**跨 run 累计**——``caveats`` 列表随 run 重建、
-    resume 时 caveat 章走 skipped_caveat 不计数，若不把盘面存量计入，
-    crash→supervisor 自动 resume 每轮都重置配额，max_panel_rejections 形同虚设
-    （cap=2 的过夜跑重启 3 次理论可放行 8 章）。"""
-    count = 0
-    try:
-        for meta_path in Path(drafts_dir).glob("chapter_*.meta.json"):
-            meta = read_json_optional(meta_path, {})
-            if isinstance(meta, dict) and meta.get("caveat_approved"):
-                count += 1
-    except OSError:
-        pass
-    return count
-
-
-def _mark_caveat_approved(drafts_dir: Path, chapter_no: int, *, reason: str) -> None:
-    """iter076 HIGH#1：把重试耗尽仍被拒的章标记为 caveat 放行。
-
-    只追加字段：verdict 仍 Reject、needs_human_review 仍 True（早晨复查入口不变、
-    web 投影不受影响）、正文与 draft_sha256 不动。chapter_status 据 ``caveat_approved``
-    在 resume 时跳过该章。
-
-    iter077 P0-2 断点B：lint 终败章盘面带 ``failure.json``，而 chapter_status 要求
-    ``not failure`` 才认 caveat_approved（failure = 未分诊的硬失败）。caveat 放行
-    就是分诊——把 marker 原子改名归档（``*.failure.caveat.json``，审计内容保留），
-    否则该章 resume 时永远进不了 skipped_caveat，直接 BookRunBlocked（exit 4 终态）。
-    归档失败时让 OSError 直接抛出（宁可本 run failed，也不留「caveat_approved=True
-    但 failure 仍在」的半标记状态——那会伪装成放行成功、下次 resume 才炸）。"""
-    meta_path = Path(drafts_dir) / f"chapter_{chapter_no:02d}.meta.json"
-    meta = read_json_optional(meta_path, {})
-    if not isinstance(meta, dict):
-        meta = {}
-    failure_path = Path(drafts_dir) / f"chapter_{chapter_no:02d}.failure.json"
-    if failure_path.exists():
-        archived = failure_path.with_name(f"chapter_{chapter_no:02d}.failure.caveat.json")
-        os.replace(failure_path, archived)
-        meta["caveat_archived_failure"] = archived.name
-    meta["caveat_approved"] = True
-    meta["caveat_reason"] = reason
-    meta["caveat_at"] = datetime.now(timezone.utc).isoformat()
-    write_json(meta_path, meta)
 
 
 def run_write_book(
@@ -329,12 +204,8 @@ def _run_write_book_unlocked(
     # 被 caveat 放行的章，进 summary 供 CLI/jobs 透出；盘面存量另计（审查 A2a：
     # 配额跨 run 累计，supervisor 自动 resume 不重置）。
     panel_policy = _panel_block_policy()
-    caveats: List[Dict[str, Any]] = []
-    preexisting_caveats = (
-        _count_existing_caveats(drafts_dir)
-        if panel_policy["max_panel_rejections"] > 0
-        else 0
-    )
+    panel = RunReviewPanel(drafts_dir, panel_policy)
+    caveats = panel.caveats
     # iter076 HIGH#2：每章预算预留配置（仅 budget_cny>0 时用到）。
     reserve_cfg = _budget_reserve_cfg()
 
@@ -352,6 +223,13 @@ def _run_write_book_unlocked(
         if current_cost > budget_cny:
             raise BudgetExceeded(budget_cny=budget_cny, cost_cny=current_cost)
         return current_cost
+
+    def compensate_advance(entry: dict) -> None:
+        if auto_advance:
+            result = _compensate_missing_advance(drafts_dir, entry["chapter"], min_confidence=min_confidence)
+            if result is not None:
+                advances.append(result)
+                entry["advance_compensated"] = True
 
     prepared_plan_through = 0
     if replan_every > 0 and require_plan:
@@ -481,32 +359,13 @@ def _run_write_book_unlocked(
                 ),
                 "status": status,
             }
-            # iter078 P1-4①: skip 章的 advance 丢失补偿（sidecar 缺失 + 提案
-            # 在盘才触发；锚点去重保 legacy 幂等；零 LLM）。
-            if auto_advance:
-                comp = _compensate_missing_advance(
-                    drafts_dir, chapter_no, min_confidence=min_confidence
-                )
-                if comp is not None:
-                    advances.append(comp)
-                    entry["advance_compensated"] = True
+            compensate_advance(entry)
             written.append(entry)
             continue
         stale_reject_rewrite = disposition is ChapterDisposition.STALE_REJECT_REWRITE
         md_path = drafts_dir / f"chapter_{chapter_no:02d}.md"
         if disposition is ChapterDisposition.SUPPLEMENT_EXTERNAL_REVIEW:
-            review_target(
-                md_path,
-                # iter073 (codex A2): derive warn_only for broad-cast chapters
-                # (>4 relationships) so the external review matches the main
-                # review instead of hardcoding strict True.
-                enforce_relationship_checklist=_enforce_checklist_for_plan(item),
-                tier=resolved_tier,
-                # iter073 (codex B3): plan-compliance also runs in external review.
-                chapter_plan_item=item,
-                **_build_review_context(item),
-            )
-            _sync_meta_with_external_review(drafts_dir, chapter_no)
+            _review_current_chapter(drafts_dir, chapter_no, item, resolved_tier)
             status = chapter_status(
                 chapter_no,
                 drafts_dir,
@@ -517,66 +376,17 @@ def _run_write_book_unlocked(
                 expected_context=expected,
             )
             written.append({"chapter": chapter_no, "action": "reviewed_existing", "status": status})
+            entry = written[-1]
             if status.get("approved"):
-                # iter078 收官审查修复：补审通过出口与 SKIP 分支同款补偿。
-                # 「正文+meta+提案落盘 → 外审」窗口被杀的章正是走本分支，
-                # advance/sidecar 双缺失；不当场补偿，本 run 后续章会全程
-                # 注入停滞的实体状态（下次重启的 SKIP 补偿救不了本 run）。
-                if auto_advance:
-                    comp = _compensate_missing_advance(
-                        drafts_dir, chapter_no, min_confidence=min_confidence
-                    )
-                    if comp is not None:
-                        advances.append(comp)
-                        written[-1]["advance_compensated"] = True
+                compensate_advance(entry)
                 continue
-            # iter077 P0-5（审查 A3-F4 附带）：补外审被拒不再 blocked+break
-            # 绕过 panel_block_policy——与重试耗尽同款分诊：可 caveat 则放行
-            # 继续写后续章，否则照旧 blocked。
-            hard = bool(status.get("hard_reject"))
-            on_reject = panel_policy["on_hard_reject"] if hard else panel_policy["on_soft_reject"]
-            if (
-                on_reject == "caveat_continue"
-                and (len(caveats) + preexisting_caveats)
-                < panel_policy["max_panel_rejections"]
-            ):
-                _mark_caveat_approved(
-                    drafts_dir,
-                    chapter_no,
-                    reason="panel_hard_reject" if hard else "panel_soft_reject",
-                )
-                written[-1]["action"] = "reviewed_existing_with_caveats"
-                caveats.append(
-                    {
-                        "chapter": chapter_no,
-                        "hard_reject": hard,
-                        "verdict": status.get("verdict"),
-                        "rewrite_count": status.get("rewrite_count"),
-                    }
-                )
-                # 同上：caveat 放行出口也是「章尘埃落定不重写」，补偿对称。
-                if auto_advance:
-                    comp = _compensate_missing_advance(
-                        drafts_dir, chapter_no, min_confidence=min_confidence
-                    )
-                    if comp is not None:
-                        advances.append(comp)
-                        written[-1]["advance_compensated"] = True
-                progress(f"chapter-{chapter_no}/caveat_continue", _last_progress)
-                continue
-            _mark_panel_halted(
-                drafts_dir,
-                chapter_no,
-                reason="hard_reject" if hard else "external_review_reject",
-            )
-            blocked.append(
-                {
-                    "chapter": chapter_no,
-                    "reason": "hard_reject" if hard else "external_review_reject",
-                    "status": status,
-                }
-            )
-            break
+            blocker = panel.settle_rejection(entry, soft_halt_reason="external_review_reject")
+            if blocker:
+                blocked.append(blocker)
+                break
+            compensate_advance(entry)
+            progress(f"chapter-{chapter_no}/caveat_continue", _last_progress)
+            continue
         elif disposition is ChapterDisposition.BLOCK:
             raise BookRunBlocked(
                 f"chapter_{chapter_no:02d} has existing non-approved or stale outputs; "
@@ -687,16 +497,7 @@ def _run_write_book_unlocked(
                 )
                 reports.extend(write_reports if isinstance(write_reports, list) else [write_reports])
                 if require_external_review and md_path.exists():
-                    review_target(
-                        md_path,
-                        # iter073 (codex A2 + B3): warn_only for broad-cast chapters
-                        # + plan-compliance in external review, matching main review.
-                        enforce_relationship_checklist=_enforce_checklist_for_plan(item),
-                        tier=resolved_tier,
-                        chapter_plan_item=item,
-                        **_build_review_context(item),
-                    )
-                    _sync_meta_with_external_review(drafts_dir, chapter_no)
+                    _review_current_chapter(drafts_dir, chapter_no, item, resolved_tier)
                     budget_check_cb()
                 status = chapter_status(
                     chapter_no,
@@ -772,49 +573,11 @@ def _run_write_book_unlocked(
             }
         )
         if not status.get("approved"):
-            # iter076 HIGH#1：重试耗尽后按 panel_block_policy 分诊——soft（面板
-            # 投票分歧）可 caveat 放行继续写后续章（过夜不 halt），hard（synthetic
-            # 确定性硬拦）默认必停；caveat 超出 max_panel_rejections 预算回落 halt。
-            hard = bool(status.get("hard_reject"))
-            on_reject = panel_policy["on_hard_reject"] if hard else panel_policy["on_soft_reject"]
-            can_caveat = (
-                on_reject == "caveat_continue"
-                and (len(caveats) + preexisting_caveats)
-                < panel_policy["max_panel_rejections"]
-            )
-            if can_caveat:
-                _mark_caveat_approved(
-                    drafts_dir,
-                    chapter_no,
-                    reason="panel_hard_reject" if hard else "panel_soft_reject",
-                )
-                if written and written[-1].get("chapter") == chapter_no:
-                    written[-1]["action"] = "written_with_caveats"
-                caveats.append(
-                    {
-                        "chapter": chapter_no,
-                        "hard_reject": hard,
-                        "verdict": status.get("verdict"),
-                        "rewrite_count": status.get("rewrite_count"),
-                    }
-                )
-                progress(f"chapter-{chapter_no}/caveat_continue", _last_progress)
-                # fall through：auto_advance / costs / replan 照常——实体推进与
-                # 滚动摘要必须跟上正文，否则后续章拿到断档上下文。
-            else:
-                _mark_panel_halted(
-                    drafts_dir,
-                    chapter_no,
-                    reason="hard_reject" if hard else "retry_exhausted",
-                )
-                blocked.append(
-                    {
-                        "chapter": chapter_no,
-                        "reason": "hard_reject" if hard else "retry_exhausted",
-                        "status": status,
-                    }
-                )
+            blocker = panel.settle_rejection(written[-1], soft_halt_reason="retry_exhausted")
+            if blocker:
+                blocked.append(blocker)
                 break
+            progress(f"chapter-{chapter_no}/caveat_continue", _last_progress)
         if auto_advance:
             advance_result = _auto_apply_advances(chapter_no, min_confidence=min_confidence)
             advances.append(advance_result)
@@ -1711,6 +1474,18 @@ def _sync_meta_with_external_review(drafts_dir: Path, chapter_no: int) -> Dict[s
             meta["lint_issues"] = NovelLinter().lint(draft)
             write_json(meta_path, meta)
     return meta
+
+
+def _review_current_chapter(drafts_dir: Path, chapter_no: int, item: dict | None, tier: str) -> None:
+    """Both fresh writes and resumed drafts need the same external review receipt."""
+    review_target(
+        drafts_dir / f"chapter_{chapter_no:02d}.md",
+        enforce_relationship_checklist=_enforce_checklist_for_plan(item),
+        tier=tier,
+        chapter_plan_item=item,
+        **_build_review_context(item),
+    )
+    _sync_meta_with_external_review(drafts_dir, chapter_no)
 
 
 def _build_review_context(chapter_plan_item: Dict[str, Any] | None) -> Dict[str, str]:

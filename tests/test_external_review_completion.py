@@ -62,6 +62,16 @@ class ExternalReviewCompletionTests(unittest.TestCase):
                     reviewer.review_text('正文。\n',self.draft.name,precomputed_lint_issues=[],run_context=self.ctx,draft_sha256=self.inner['draft_sha256'])
                     self.assertFalse(self.status()['approved'])
             self.assertGreaterEqual(len(calls),6)
+    def test_receipt_fingerprints_the_reviewed_bytes_instead_of_stale_metadata(self):
+        draft = "edited draft\r\n"
+        self.draft.write_bytes(draft.encode("utf-8"))
+        with patch.object(reviewer, "_reviews_dir", return_value=self.reviews), patch.object(
+            reviewer, "review_text", return_value={"verdict": "Approve"},
+        ) as review:
+            reviewer.review_target(self.draft)
+        self.assertEqual(review.call_args.kwargs["draft_sha256"], sha256_text(draft))
+        self.assertNotEqual(review.call_args.kwargs["draft_sha256"], self.inner["draft_sha256"])
+
     def test_completion_write_failure_leaves_unfinished_report(self):
         def saving(path,value):
             if value.get('external_review_completed') is True: raise OSError('synthetic write failure')

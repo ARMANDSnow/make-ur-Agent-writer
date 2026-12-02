@@ -175,7 +175,7 @@ run_main_step() {
 run_step repository_state "$PYTHON_BIN" scripts/write_acceptance.py check-repository --root "$ROOT"
 run_step harness_check "$PYTHON_BIN" scripts/check_agent_harness.py
 run_step novel_only_boundary "$PYTHON_BIN" scripts/check_novel_only_boundary.py
-run_step py_compile "$PYTHON_BIN" -m py_compile main.py src/*.py src/web/*.py tests/*.py scripts/run_isolated_cli.py
+run_step py_compile "$PYTHON_BIN" -m py_compile main.py src/*.py src/cli/*.py src/web/*.py tests/*.py scripts/run_isolated_cli.py
 
 CURRENT_STEP="unittest"
 set +e

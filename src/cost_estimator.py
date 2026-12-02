@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import math
 import json
+import math
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, Set, Tuple
+from typing import Any, Callable, Dict, Set, Tuple
 
 from . import paths
 from .config import ROOT
@@ -260,7 +260,6 @@ def estimate_cost_since(line_offset: int = 0, root: Path | None = None) -> Dict[
             prompt, cache_read, response, model=str(record.get("model") or "")
         )
         if record.get("status") == "retry_error" and record.get("usage_unknown") is True:
-            import math
             reserved = record.get("reserved_cost_cny")
             if type(reserved) not in (int, float) or not math.isfinite(reserved) or reserved < 0:
                 raise ValueError("unknown usage requires a valid retained reservation")
@@ -270,6 +269,23 @@ def estimate_cost_since(line_offset: int = 0, root: Path | None = None) -> Dict[
     if out["dirty_lines"]:
         _warn_dirty_lines(path, out["dirty_lines"])
     return out
+
+
+def pipeline_budget_check(budget_cny: float, line_offset: int) -> Callable[[], None] | None:
+    """Build the between-stage spending check for a composite operation."""
+    if budget_cny <= 0:
+        return None
+
+    from .book_runner import BudgetExceeded
+
+    def check() -> None:
+        cost = float(estimate_cost_since(line_offset)["cost_cny"])
+        if not math.isfinite(cost) or cost < 0:
+            raise ValueError("invalid estimated cost")
+        if cost > budget_cny:
+            raise BudgetExceeded(budget_cny=budget_cny, cost_cny=cost)
+
+    return check
 
 
 def estimate_next_chapter_cost(

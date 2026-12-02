@@ -147,7 +147,7 @@ class ExtractAllNoChunkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "extracted").mkdir()
-            with patch("src.extractor.load_manifest", return_value=manifest), patch(
+            with patch("src.paths.ROOT", tmp), patch("src.extractor.load_manifest", return_value=manifest), patch(
                 "src.extractor.EXTRACTED_DIR", tmp / "extracted"
             ), patch("src.extractor.ROLLING_DIR", tmp / "rolling"), patch(
                 "src.extractor.FAILURES_DIR", tmp / "failures"
@@ -173,7 +173,7 @@ class ExtractAllNoChunkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "extracted").mkdir()
-            with patch("src.extractor.load_manifest", return_value=manifest), patch(
+            with patch("src.paths.ROOT", tmp), patch("src.extractor.load_manifest", return_value=manifest), patch(
                 "src.extractor.EXTRACTED_DIR", tmp / "extracted"
             ), patch("src.extractor.ROLLING_DIR", tmp / "rolling"), patch(
                 "src.extractor.FAILURES_DIR", tmp / "failures"

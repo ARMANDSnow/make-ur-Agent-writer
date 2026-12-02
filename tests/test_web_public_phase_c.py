@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import tempfile
 import time
 import unittest
@@ -75,16 +76,38 @@ class PublicPhaseCTests(unittest.TestCase):
         self.assertIn('id="workspace-shelf" class="workspace-list"', html)
         self.assertNotIn('<aside class="sidebar">', html)
         js = static.JS_DASHBOARD
-        for marker in (
-            'class="public-work-card"', "最近更新", "当前进度", "作品类型",
-            "作品列表没有读取成功", "已有本地作品不会因此改变", "publicDateLabel",
-        ):
-            self.assertIn(marker, js)
-        self.assertNotIn("w.path", js)
-        self.assertIn('statusBadge(status || "unknown")', js)
-        self.assertIn('type === "novel" ? "novel" : "unknown"', js)
-        self.assertIn("确认前不会打开作品", js)
+        self.assertIn("作品列表没有读取成功", js)
+        self.assertIn("data-clear-library-search", js)
 
+    def test_shelf_card_renders_server_stage_mode_and_confirmed_draft_count(self) -> None:
+        source = static.JS_DASHBOARD
+        escape_helper = source[source.index("  function escapeHtml("):source.index("  function setControlBusy(")]
+        cards = source[source.index("  function publicDateLabel("):source.index("  // ===== page: workspace overview")]
+        cases = r'''
+const assert = require("node:assert/strict");
+const work = { name: "小书<一>", type: "novel", creation_mode: "greenfield",
+  workbench_stage: "prepare", updated_at: "2026-12-02T10:00:00", draft_count: 0 };
+const card = renderWorkspaceCard(work);
+assert.match(card, /小书&lt;一&gt;/);
+assert.match(card, /原创/);
+assert.match(card, /准备设定/);
+assert.match(card, /0 章/);
+assert.equal(card.match(/最近更新/g).length, 1);
+assert.doesNotMatch(card, /作品类型|需要补充|尚无更新记录/);
+const continued = renderWorkspaceCard({...work, creation_mode: "continuation", workbench_stage: "start"});
+assert.match(continued, /导入续写/);
+assert.match(continued, /选择续写起点/);
+const degraded = renderWorkspaceCard({...work, error: true, draft_count: 3});
+assert.doesNotMatch(degraded, /3 章|准备设定/);
+const unknown = renderWorkspaceCard({...work, type: "unknown"});
+assert.match(unknown, /重新读取/);
+assert.doesNotMatch(unknown, /href=|原创|0 章/);
+'''
+        result = subprocess.run(
+            ["node", "-"], input=escape_helper + cards + cases, text=True,
+            capture_output=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_settings_projects_only_safe_editable_preferences(self) -> None:
         html = templates.render_settings()

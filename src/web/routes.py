@@ -31,7 +31,8 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from .. import paths, review_tier, run_params, search as search_mod, start_point, workspace_files
+from .. import paths, review_tier, search as search_mod, start_point, workspace_files
+from ..chapter_manifest import read_manifest
 from ..book_runner import check_write_readiness
 from ..cli_workspace import list_workspaces
 from ..config import get_model_config
@@ -40,6 +41,13 @@ from ..observability import collect_status
 from ..safe_jsonl import tail_jsonl as _safe_tail_jsonl
 from ..utils import read_json, read_json_optional
 from . import auth, chapter_diff as chapter_diff_mod, diag, errors, jobs, settings as settings_mod, static, templates, wizard
+from .job_policy import CreationModeConflict, bind_creation_mode
+from .job_params import (
+    INVALID_TIER,
+    _bool_param, _float_param, _int_param, _int_value, _model_request_int_value,
+    _validate_plan_chapters_params, _validate_prepare_params, _validate_write_book_params,
+    _validated_run_params,
+)
 from .safe_log import log_exception as _safe_log_exception
 from ._naming import RESERVED_NAMES as _RESERVED_WORKSPACE_NAMES_SHARED  # noqa: F401
 from ._naming import (
@@ -402,24 +410,6 @@ def render_workspace_overview(name: str) -> Tuple[int, str, bytes]:
     if guard:
         return guard
     return _html(200, templates.render_workspace_overview(name, list_workspaces()))
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def render_workspace_continue(name: str) -> Tuple[int, str, bytes]:
@@ -819,7 +809,8 @@ def _public_workspace_type(name: str) -> str:
     if (
         not paths.workspace_identity_matches(identity)
         or not isinstance(payload, dict)
-        or payload.get("type") not in VALID_TYPES
+        or not isinstance(payload.get("type"), str)
+        or payload["type"] not in VALID_TYPES
     ):
         return "unknown"
     return str(payload["type"])
@@ -922,11 +913,7 @@ def _workspace_overview(name: str) -> Dict[str, Any]:
             creation_mode, requires_start_point = _novel_creation_policy(name)
             overview["creation_mode"] = creation_mode
             overview["requires_start_point"] = requires_start_point
-            manifest = read_json_optional(paths.chapter_manifest_path(), [])
-            if isinstance(manifest, dict):
-                manifest = manifest.get("chapters", manifest.get("entries", []))
-            overview["chapter_count"] = len(manifest) if isinstance(manifest, list) else 0
-            overview["draft_count"] = len(list(paths.drafts_dir().glob("chapter_*.md")))
+            overview["chapter_count"] = len(read_manifest(paths.chapter_manifest_path()))
             overview["start_point"] = start_point.get_start_point_metadata()
             plan_path = paths.chapter_plan_path()
             plan_error = ""
@@ -953,6 +940,7 @@ def _workspace_overview(name: str) -> Dict[str, Any]:
             overview["review_accepted"] = accepted
             overview["review_blocked"] = max(total - accepted, 0)
             workbench = _collect_workbench_status_current(name)
+            overview["draft_count"] = workbench["draft_count"]
             overview["workbench_stage"] = workbench["stage"]
             overview["creation_stage"] = workbench["stage"]
             overview["workbench"] = workbench
@@ -996,8 +984,13 @@ def api_workspace_manifest(name: str) -> Tuple[int, str, bytes]:
     if error:
         return error
     with use_workspace(name):
-        manifest = read_json_optional(paths.chapter_manifest_path(), [])
-    return _json(200, {"chapters": manifest if isinstance(manifest, list) else []})
+        manifest = read_manifest(paths.chapter_manifest_path())
+    fields = ("chapter_id", "volume_id", "title", "char_count", "start_line", "end_line", "confidence")
+    public_rows = [
+        {key: row[key] for key in fields if isinstance(row.get(key), (str, int, float))}
+        for row in manifest
+    ]
+    return _json(200, {"chapters": public_rows})
 
 
 def api_workspace_start_point(name: str) -> Tuple[int, str, bytes]:
@@ -1097,8 +1090,11 @@ def _collect_workbench_status_current(name: str) -> Dict[str, Any]:
     plan_path = paths.chapter_plan_path()
     plan_m = _mtime_ns(plan_path)
     drafts = paths.drafts_dir()
-    draft_files = sorted(drafts.glob("chapter_*.md")) if drafts.exists() else []
-    draft_count = len(draft_files)
+    draft_files = workspace_files.list_regular_names(
+        name, "outputs/drafts", accept=lambda filename: bool(re.fullmatch(r"chapter_[0-9]+\.md", filename)),
+    )
+    chapter_numbers = sorted({int(filename[8:-3]) for filename in draft_files})
+    draft_count = len(chapter_numbers)
     plan_data = read_json_optional(plan_path, {})
     plan_chapters = plan_data.get("chapters") if isinstance(plan_data, dict) else None
 
@@ -1138,13 +1134,8 @@ def _collect_workbench_status_current(name: str) -> Dict[str, Any]:
         from ..chapter_status import chapter_status
         from ..writer import _chapter_plan_item, _run_context
 
-        chapter_numbers = []
-        for draft_path in draft_files:
-            match = re.fullmatch(r"chapter_(\d+)\.md", draft_path.name)
-            if match:
-                chapter_numbers.append(int(match.group(1)))
         statuses = []
-        for chapter_no in sorted(set(chapter_numbers)):
+        for chapter_no in chapter_numbers:
             try:
                 item = _chapter_plan_item(authoritative_plan, chapter_no)
                 expected = _run_context(item, chapter_no=chapter_no)
@@ -1366,8 +1357,8 @@ def api_workspace_write_recovery_post(name: str, body: bytes) -> Tuple[int, str,
         return _json(400, {"error": "state_fingerprint must be a sha256 digest"})
     try:
         tier = review_tier.resolve_tier(str(payload.get("tier") or review_tier.DEFAULT_TIER))
-    except ValueError as exc:
-        return _json(400, {"error": str(exc)})
+    except ValueError:
+        return _json(400, {"error": INVALID_TIER})
     budget_error, budget_cny = _float_param(
         payload, "budget_cny", 0.0, minimum=0.000001, maximum=6.0
     )
@@ -2310,66 +2301,6 @@ def api_workspace_relationship_save(name: str, index: str, body: bytes) -> Tuple
     return _json(200, {"saved": True, "index": rel_index})
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 def _parse_json_object_body(body: bytes) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[int, str, bytes]]]:
     try:
         payload = json.loads(body.decode("utf-8") or "{}") if body else {}
@@ -2378,86 +2309,6 @@ def _parse_json_object_body(body: bytes) -> Tuple[Optional[Dict[str, Any]], Opti
     if not isinstance(payload, dict):
         return None, _json(400, {"error": "body must be a JSON object"})
     return payload, None
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def api_workspace_readiness(
@@ -2877,8 +2728,6 @@ def api_wizard_start(body: bytes, headers: Dict[str, str]) -> Tuple[int, str, by
     return wizard.start_upload(body, content_type)
 
 
-
-
 def api_wizard_premise_start(body: bytes, headers: Dict[str, str]) -> Tuple[int, str, bytes]:
     """POST /api/wizard/premise-start — create a novel workspace from a
     one-sentence premise (iter 048a). Starts no job; the four-stage
@@ -2936,7 +2785,7 @@ def api_run_step(name: str, body: bytes) -> Tuple[int, str, bytes]:
     step = payload.get("step")
     if not step or not isinstance(step, str):
         return _json(400, {"error": "missing or invalid 'step' field"})
-    params = payload.get("params") or {}
+    params = payload.get("params", {})
     if not isinstance(params, dict):
         return _json(400, {"error": "'params' must be an object"})
     # Validate the request shape before evaluating workspace-dependent policy.
@@ -2956,36 +2805,25 @@ def api_run_step(name: str, body: bytes) -> Tuple[int, str, bytes]:
         })
     if workspace_meta.get("type") != "novel":
         return _json(404, {"error": f"workspace not found: {name}"})
-    creation_mode, requires_start_point = _novel_creation_policy(name)
+    creation_mode = workspace_meta["creation_mode"]
+    requires_start_point = creation_mode != "greenfield"
     with use_workspace(name):
         from ..start_point import get_start_chapter_id
 
         has_start_point = bool(get_start_chapter_id())
-    conflict = None
-    if step in {"prepare-greenfield", "auto-pipeline-greenfield", "expand-premise"} and requires_start_point:
-        conflict = "导入续写作品不能运行原创开书步骤；请先选择续写起点。"
-    elif step in {"prepare-import", "rebuild-for-start"} and not requires_start_point:
-        conflict = "原创作品没有原作续写起点，不能运行导入续写步骤。"
-    elif requires_start_point and not has_start_point and step in {
-        "extract", "compress", "bootstrap", "apply-bootstrap", "debate",
-        "plan-chapters", "write-book", "review-chapter", "draft-once-dev",
-        "rebuild-for-start",
-    }:
-        conflict = "导入续写作品需要先选择续写起点；当前没有启动任务。"
-    elif step in {"plan-chapters", "write-book"}:
-        if require_start_point_supplied:
-            supplied = params.get("require_start_point")
-            if supplied != requires_start_point:
-                conflict = "请求的续写起点策略与当前作品模式不一致。"
-        params = dict(params)
-        params["require_start_point"] = requires_start_point
-    if conflict:
+    if not require_start_point_supplied:
+        params.pop("require_start_point", None)
+    try:
+        params = bind_creation_mode(
+            step, params, requires_start=requires_start_point, has_start=has_start_point,
+        )
+    except CreationModeConflict as exc:
         return _json(
             409,
             {
                 "error": "creation mode conflict",
                 "code": "creation_mode_conflict",
-                "detail": conflict,
+                "detail": exc.detail,
                 "creation_mode": creation_mode,
                 "requires_start_point": requires_start_point,
             },
@@ -3026,296 +2864,6 @@ def api_run_step(name: str, body: bytes) -> Tuple[int, str, bytes]:
             )
         raise
     return _json(202, {"job_id": job["job_id"], "status": job["status"], "step": step})
-
-
-def _validated_run_params(step: str, params: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    # iter060 (Codex B): timeout_minutes applies to every step (jobs._timeout_deadline
-    # reads it off the job params), but only write-book/plan-chapters ran any
-    # param validation — so a non-finite/negative timeout slipped through on
-    # every other step and silently disabled the timeout guard (a NaN deadline
-    # makes every `monotonic > deadline` False). Reject it at the boundary for
-    # all steps, mirroring _float_param's finite guard (iter058 #6b).
-    raw_timeout = params.get("timeout_minutes")
-    if raw_timeout is not None and raw_timeout != "":
-        # iter063 ③: cap at 1440min (24h) to match the wizard's two entry points.
-        # An unbounded finite timeout (e.g. 1e9) is a fake deadline that never
-        # fires — the maximum closes the sibling hole to Codex-B's NaN guard.
-        error, _ = _float_param(params, "timeout_minutes", 0.0, minimum=0.0, maximum=1440.0)
-        if error:
-            return error, {}
-    if step == "write-book":
-        error, out = _validate_write_book_params(params)
-    elif step == "plan-chapters":
-        error, out = _validate_plan_chapters_params(params)
-    elif step in ("prepare-greenfield", "rebuild-for-start"):
-        error, out = _validate_prepare_params(step, params)
-    elif step == "prepare-import":
-        out: Dict[str, Any] = {}
-        error, timeout = _float_param(
-            params,
-            "timeout_minutes",
-            0.0,
-            minimum=0.0,
-            maximum=1440.0,
-        )
-        if error:
-            return error, {}
-        if timeout > 0:
-            out["timeout_minutes"] = timeout
-        error = None
-    else:
-        error, out = None, dict(params)
-    if error:
-        return error, {}
-    return _with_model_request_limit(step, params, out)
-
-
-def _with_model_request_limit(
-    step: str,
-    incoming: Dict[str, Any],
-    validated: Dict[str, Any],
-) -> Tuple[Optional[str], Dict[str, Any]]:
-    """Resolve a finite provider-attempt cap for every Web novel model step.
-
-    Browser values are never trusted: an explicit value must be an integer no
-    greater than the step-specific maximum (and the worker enforces
-    it again). Writing defaults scale with chapters independently, so an
-    old browser cannot silently create an uncapped real-model job.
-    """
-
-    default = jobs.default_model_request_limit(step, validated.get("chapters", 1))
-    if default is None:
-        return None, validated
-    raw = incoming.get("max_model_requests", default)
-    error, value = _model_request_int_value(raw)
-    if error:
-        return error, {}
-    maximum = jobs.MAX_MODEL_REQUESTS_PER_JOB if step == "write-book" else default
-    if value > maximum:
-        return (
-            f"max_model_requests must be between 1 and {maximum} for {step}",
-            {},
-        )
-    out = dict(validated)
-    out["max_model_requests"] = value
-    execution_defaults = jobs.default_novel_execution_limits(step)
-    if execution_defaults is None:
-        return None, out
-    default_budget, default_timeout = execution_defaults
-    execution_maxima = jobs.max_novel_execution_limits(step) or execution_defaults
-    max_budget, max_timeout = execution_maxima
-    budget_input = dict(incoming)
-    if "budget_cny" not in budget_input:
-        budget_input["budget_cny"] = default_budget
-    budget_error, budget = _float_param(
-        budget_input,
-        "budget_cny",
-        default_budget,
-        minimum=0.000001,
-        maximum=max_budget,
-    )
-    if budget_error:
-        return budget_error, {}
-    timeout_input = dict(incoming)
-    if "timeout_minutes" not in timeout_input:
-        timeout_input["timeout_minutes"] = default_timeout
-    timeout_error, timeout = _float_param(
-        timeout_input,
-        "timeout_minutes",
-        default_timeout,
-        minimum=0.000001,
-        maximum=max_timeout,
-    )
-    if timeout_error:
-        return timeout_error, {}
-    out["budget_cny"] = budget
-    out["timeout_minutes"] = timeout
-    return None, out
-
-
-def _model_request_int_value(value: Any) -> Tuple[Optional[str], int]:
-    """Strict integer parser for a paid-attempt cap (no float truncation)."""
-
-    if isinstance(value, bool) or not (
-        isinstance(value, int)
-        or (isinstance(value, str) and re.fullmatch(r"[0-9]+", value.strip()))
-    ):
-        return "max_model_requests must be an integer", 0
-    return _int_value(
-        value,
-        "max_model_requests",
-        minimum=1,
-        maximum=jobs.MAX_MODEL_REQUESTS_PER_JOB,
-    )
-
-
-def _validate_prepare_params(step: str, params: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    """iter068 (Cluster D): prepare-greenfield / rebuild-for-start 参数守门。
-
-    **关键 fail-open 修复**：``budget_cny`` 只在调用方**显式传入**时才校验并落字段。
-    若像 ``_validate_write_book_params`` 那样无条件 ``out["budget_cny"]=budget``，
-    缺省会被规范化成 0 —— jobs 层 ``_float_param(params,"budget_cny",
-    _default_budget_cny())`` 见 key 在且为 0，便当成「显式无限额」，绕过
-    NOVEL_DEFAULT_BUDGET_CNY 默认 cap。故：缺省→不写字段→jobs 层兜默认 cap；
-    显式 0→uncapped（CLI 语义）。其余参数从空 ``out`` 重建（mirror 既有
-    validator），未显式传的交给 handler 默认值。"""
-    out: Dict[str, Any] = {}
-    # 两个 step 可能携带的布尔开关；未传则不写，handler 读其自身默认。
-    for key in ("force", "skip_extract", "reextract", "no_chunk", "apply"):
-        if key in params:
-            error, value = _bool_param(params, key, False)
-            if error:
-                return error, {}
-            out[key] = value
-    # extract_limit（prepare-greenfield）：显式 None = 不设上限；否则 >=1。
-    if "extract_limit" in params:
-        raw_limit = params.get("extract_limit")
-        if raw_limit is None:
-            out["extract_limit"] = None
-        else:
-            error, limit = _int_param(params, "extract_limit", 5, minimum=1, maximum=100000)
-            if error:
-                return error, {}
-            out["extract_limit"] = limit
-    # window（仅 rebuild-for-start）：起点窗口章数。
-    if step == "rebuild-for-start" and "window" in params:
-        error, window = _int_param(params, "window", 10, minimum=1, maximum=200)
-        if error:
-            return error, {}
-        out["window"] = window
-    # budget_cny：validate-only-if-present（上述 fail-open 守门）。
-    raw_budget = params.get("budget_cny")
-    if raw_budget is not None and str(raw_budget).strip() != "":
-        error, budget = _float_param(params, "budget_cny", 0.0, minimum=0.0)
-        if error:
-            return error, {}
-        out["budget_cny"] = budget
-    # carry 已校验的 timeout_minutes（mirror write-book/plan-chapters，否则
-    # jobs._timeout_deadline 不武装）。0 = 无 cap，不落字段。
-    error, timeout = _float_param(params, "timeout_minutes", 0.0, minimum=0.0, maximum=1440.0)
-    if error:
-        return error, {}
-    if timeout > 0:
-        out["timeout_minutes"] = timeout
-    return None, out
-
-
-def _validate_write_book_params(params: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    out: Dict[str, Any] = {}
-    if params.get("force") is True:
-        return "force write-book must use the dedicated write-recovery endpoint", {}
-    # iter059 #6a: upper bounds so a pathological chapters=999999999 can't be
-    # accepted (resource exhaustion). Caps are well above any real run; the
-    # default path is unchanged. plan-chapters already capped target at 200.
-    # iter064 #1: the cap numbers now live in src/run_params.INT_CAPS so the
-    # CLI/driver enforce the exact same bounds (single source of truth).
-    for key in run_params.WRITE_BOOK_INT_FIELDS:
-        default, minimum, maximum = run_params.INT_CAPS[key]
-        error, value = _int_param(params, key, default, minimum=minimum, maximum=maximum)
-        if error:
-            return error, {}
-        out[key] = value
-    error, budget = _float_param(params, "budget_cny", 0.0, minimum=0.0)
-    if error:
-        return error, {}
-    error, confidence = _float_param(params, "min_confidence", 0.7, minimum=0.0, maximum=1.0)
-    if error:
-        return error, {}
-    out["budget_cny"] = budget
-    out["min_confidence"] = confidence
-    raw_tier = params.get("tier")
-    if raw_tier is not None and str(raw_tier).strip():
-        try:
-            out["tier"] = review_tier.resolve_tier(str(raw_tier))
-        except ValueError as exc:
-            return str(exc), {}
-    else:
-        out["tier"] = review_tier.DEFAULT_TIER
-    for key, default in (
-        ("force", False),
-        ("auto_advance", True),
-        ("require_start_point", True),
-        ("require_plan", True),
-        ("require_external_review", True),
-    ):
-        error, value = _bool_param(params, key, default)
-        if error:
-            return error, {}
-        out[key] = value
-    # iter063 A5 (= 后端审查②): carry the validated timeout_minutes into the
-    # rebuilt params. _validated_run_params validated it but this dict-rebuild
-    # used to drop it, so jobs._timeout_deadline never armed — the longest step
-    # silently ran without a timeout. Only carry a positive value (0 = no cap).
-    error, timeout = _float_param(params, "timeout_minutes", 0.0, minimum=0.0, maximum=1440.0)
-    if error:
-        return error, {}
-    if timeout > 0:
-        out["timeout_minutes"] = timeout
-    return None, out
-
-
-def _validate_plan_chapters_params(params: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
-    raw_target = params.get("target_chapters", params.get("chapters", 5))
-    error, target = _int_value(raw_target, "target_chapters", minimum=1, maximum=200)
-    if error:
-        return error, {}
-    # iter 048b: honor require_start_point from params (default True keeps the
-    # continue page's behavior) so the greenfield workbench can pass False —
-    # otherwise plan-chapters hard-blocks on start_point_missing for a
-    # premise-seeded book that has no prior start point.
-    error, require_start = _bool_param(params, "require_start_point", True)
-    if error:
-        return error, {}
-    out: Dict[str, Any] = {
-        "target_chapters": target,
-        "force": True,
-        "append_count": 0,
-        "from_chapter": 0,
-        "require_start_point": require_start,
-    }
-    # iter063 A5 (= 后端审查②): carry the validated timeout_minutes (see
-    # _validate_write_book_params). plan-chapters is the other long step whose
-    # rebuilt params used to drop it.
-    error, timeout = _float_param(params, "timeout_minutes", 0.0, minimum=0.0, maximum=1440.0)
-    if error:
-        return error, {}
-    if timeout > 0:
-        out["timeout_minutes"] = timeout
-    return None, out
-
-
-def _int_param(params: Dict[str, Any], key: str, default: int, *, minimum: int = 0, maximum: Optional[int] = None) -> Tuple[Optional[str], int]:
-    return _int_value(params.get(key, default), key, minimum=minimum, maximum=maximum)
-
-
-def _int_value(value: Any, key: str, *, minimum: int = 0, maximum: Optional[int] = None) -> Tuple[Optional[str], int]:
-    # iter064 #1: thin wrapper over the core-level validator (src/run_params.py)
-    # so the WebUI and the CLI/driver share one source of truth for the
-    # finite/range guard (iter059 #6a/NEW-A). Behavior unchanged — the
-    # finite-guard regression tests call this directly.
-    return run_params.validate_int(value, key, minimum=minimum, maximum=maximum)
-
-
-def _float_param(params: Dict[str, Any], key: str, default: float, *, minimum: float = 0.0, maximum: Optional[float] = None) -> Tuple[Optional[str], float]:
-    # iter064 #1: thin wrapper over src/run_params.validate_float. allow_blank
-    # stays False to preserve the original params-dict semantics (iter058 #6b:
-    # reject NaN/±Infinity that otherwise disable the cost/timeout gates).
-    return run_params.validate_float(
-        params.get(key, default), key, default, minimum=minimum, maximum=maximum, allow_blank=False
-    )
-
-
-def _bool_param(params: Dict[str, Any], key: str, default: bool) -> Tuple[Optional[str], bool]:
-    value = params.get(key, default)
-    if isinstance(value, bool):
-        return None, value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered in {"1", "true", "yes", "on"}:
-            return None, True
-        if lowered in {"0", "false", "no", "off"}:
-            return None, False
-    return f"{key} must be a boolean", False
 
 
 def api_job_status(name: str, job_id: str) -> Tuple[int, str, bytes]:

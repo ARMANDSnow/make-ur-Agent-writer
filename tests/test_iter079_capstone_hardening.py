@@ -144,7 +144,7 @@ class ApplyAdvanceCliLockTests(_TempWebWorkspace):
         with use_workspace("applylock"):
             with acquire_write_lock(source="other-writer"):
                 with patch("sys.argv", argv), patch(
-                    "main.apply_advance_cli",
+                    "src.cli_apply_advance.apply_advance_cli",
                     side_effect=AssertionError("apply_advance_cli must not run"),
                 ):
                     err = io.StringIO()

@@ -115,6 +115,19 @@ class StartSafeKnowledgeTests(unittest.TestCase):
         ):
             self.assertNotIn(spoiler, out)
 
+    def test_invalid_volume_metadata_preserves_order_for_spoiler_filter(self) -> None:
+        from src import start_point
+        from src.kb_view import start_safe_knowledge
+
+        start_point.set_start_point("s_ch002")
+        path = self.ws_root / "data" / "chapter_manifest.json"
+        rows = json.loads(path.read_text(encoding="utf-8"))
+        rows[-1]["volume_id"] = None
+        path.write_text(json.dumps(rows), encoding="utf-8")
+        result = start_safe_knowledge()
+        self.assertIn("EARLY_RULE", result)
+        self.assertNotIn("LATE_RULE_SPOILER", result)
+
     def test_entry_without_chapter_id_is_kept(self) -> None:
         from src import start_point
         from src.kb_view import start_safe_knowledge

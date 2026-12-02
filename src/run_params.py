@@ -33,6 +33,9 @@ from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 # unbounded above. Caps are well above any real run — they exist only to make
 # resource-exhaustion / non-finite inputs unreachable at the boundary.
 # ---------------------------------------------------------------------------
+MAX_MODEL_REQUESTS_PER_JOB = 160
+MAX_EXTRACT_CHAPTERS = 100_000
+
 INT_CAPS: Dict[str, Tuple[int, int, Optional[int]]] = {
     "chapters": (1, 1, 2000),
     "resume_from": (1, 1, 10000),
@@ -93,6 +96,19 @@ def validate_int(
     if maximum is not None and out > maximum:
         return f"{key} must be <= {maximum}", 0
     return None, out
+
+
+def validate_strict_int(
+    value: Any, key: str, *, minimum: int, maximum: Optional[int] = None,
+) -> Tuple[Optional[str], int]:
+    """Accept integer values and ASCII unsigned decimal strings, with no float coercion."""
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isascii() or not value.isdecimal():
+            return f"{key} must be an integer", 0
+    elif not isinstance(value, int) or isinstance(value, bool):
+        return f"{key} must be an integer", 0
+    return validate_int(value, key, minimum=minimum, maximum=maximum)
 
 
 def validate_float(

@@ -186,6 +186,12 @@ class RoutesGetTests(unittest.TestCase):
         self.assertFalse(data["pricing_known"])
         self.assertFalse(data["real_ready"])
 
+    def test_skip_link_precedes_workspace_navigation(self) -> None:
+        status, _, body = routes.dispatch("GET", "/w/alpha/")
+        self.assertEqual(status, 200)
+        self.assertLess(body.index(b'href="#main-content"'), body.index(b'id="app-sidebar"'))
+        self.assertIn(b'id="main-content" tabindex="-1"', body)
+
     def test_workspace_legacy_url_301s_to_new_ia(self) -> None:
         """Iter 032: the iter 025 ``/workspace/<name>/`` URL still
         resolves but now 301-redirects to the new ``/w/<name>/``
@@ -393,6 +399,25 @@ class RoutesGetTests(unittest.TestCase):
         status, data = self._get_json("/api/workspace/nope/status")
         self.assertEqual(status, 404)
         self.assertIn("not found", data["error"])
+
+    def test_overview_excludes_partial_drafts(self) -> None:
+        root = paths.WORKSPACE_DIR / "alpha" / "outputs" / "drafts"
+        (root / "chapter_02.partial.md").write_text("pending", encoding="utf-8")
+        _, data = self._get_json("/api/workspaces/overview")
+        alpha = next(item for item in data["workspaces"] if item["name"] == "alpha")
+        self.assertEqual(alpha["draft_count"], 1)
+        self.assertEqual(alpha["workbench"]["draft_count"], 1)
+
+    def test_legacy_manifest_only_exposes_chapter_fields(self) -> None:
+        manifest = paths.WORKSPACE_DIR / "alpha" / "data" / "chapter_manifest.json"
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+        rows[0]["private_note"] = "synthetic"
+        manifest.write_text(json.dumps({"entries": rows}), encoding="utf-8")
+        status, data = self._get_json("/api/workspace/alpha/manifest")
+        self.assertEqual(status, 200)
+        row, = data["chapters"]
+        self.assertEqual(row["title"], "t")
+        self.assertFalse({"normalized_file", "source_file", "private_note"} & row.keys())
 
     def test_api_manifest_returns_chapters(self) -> None:
         status, data = self._get_json("/api/workspace/alpha/manifest")
@@ -650,7 +675,6 @@ class RoutesGetTests(unittest.TestCase):
         self.assertIn("scheduleReadiness", js)
         self.assertIn("writeBookJobRunning", js)
         self.assertIn("readinessRequestSeq", js)
-        self.assertIn("submit.disabled = writeBookJobRunning || data.status === 'blocked'", js)
         self.assertIn("readinessTimer = null", js)
 
     def test_static_js_iter062_error_and_nav(self) -> None:
@@ -666,8 +690,8 @@ class RoutesGetTests(unittest.TestCase):
         self.assertIn("readinessReasonText", js)
         self.assertIn("renderStepbar", js)
         self.assertIn("workbench-stepbar", js)
-        # iter026 locked expression must survive the readiness rewrite
-        self.assertIn("submit.disabled = writeBookJobRunning || data.status === 'blocked'", js)
+        self.assertIn('const canProceed = data.status === "ready" || data.status === "warn";', js)
+        self.assertIn("control.disabled = writeBookJobRunning || !canProceed;", js)
         # the bare "alert error + raw err.message" dump pattern is gone
         self.assertNotIn("escapeHtml(err.message)", js)
         # iter063 A1/A2: terminal job failures render a friendly card; error

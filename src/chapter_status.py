@@ -13,6 +13,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .review_policy import context_mismatches, has_hard_synthetic_reject
 from .utils import read_json_optional, sha256_file
 
 
@@ -116,22 +117,6 @@ def classify_disposition(
     return ChapterDisposition.FRESH_WRITE
 
 
-def _has_hard_synthetic_reject(report: Any) -> bool:
-    """iter076 HIGH#1：与 ``reviewer.has_hard_synthetic_reject`` 同语义的内联版
-    （chapter_status 保持零重依赖——不 import reviewer；改语义时两处同步）。"""
-    if not isinstance(report, dict):
-        return False
-    if isinstance(report.get("hard_reject"), bool):
-        return report["hard_reject"]
-    reviews = report.get("agent_reviews")
-    if not isinstance(reviews, list):
-        return False
-    return any(
-        isinstance(r, dict) and r.get("_synthetic") and r.get("verdict") == "Reject"
-        for r in reviews
-    )
-
-
 def chapter_status(
     chapter_no: int,
     drafts_dir: Path,
@@ -171,32 +156,22 @@ def chapter_status(
     # iter059 #5: a corrupt chapter_NN.meta.json must not crash resume/status.
     # read_json_optional degrades it to {} (approved=False, verdict=None), same
     # as a missing meta; the bare read_json raised JSONDecodeError.
-    meta: Dict[str, Any] = read_json_optional(meta_path, {}) if meta_path.exists() else {}
+    raw_meta = read_json_optional(meta_path, {})
+    meta = raw_meta if isinstance(raw_meta, dict) else {}
     strict_failures: list[str] = []
-
-    verdict: Optional[str] = None
-    if isinstance(meta, dict):
-        raw_verdict = meta.get("verdict")
-        if isinstance(raw_verdict, str) and raw_verdict:
-            verdict = raw_verdict
-
-    needs_review = bool(meta.get("needs_human_review")) if isinstance(meta, dict) else False
-    rewrite_count = 0
-    style_rewrite_count = 0
-    style_drift_unresolved = False
-    if isinstance(meta, dict):
-        raw_rc = meta.get("rewrite_count", 0)
-        try:
-            rewrite_count = int(raw_rc)
-        except (TypeError, ValueError):
-            rewrite_count = 0
-        raw_style_rc = meta.get("style_rewrite_count", 0)
-        if not isinstance(raw_style_rc, bool):
-            try:
-                style_rewrite_count = max(0, int(raw_style_rc))
-            except (TypeError, ValueError, OverflowError):
-                style_rewrite_count = 0
-        style_drift_unresolved = meta.get("style_drift_unresolved") is True
+    raw_verdict = meta.get("verdict")
+    verdict = raw_verdict if isinstance(raw_verdict, str) and raw_verdict else None
+    needs_review = bool(meta.get("needs_human_review"))
+    try:
+        rewrite_count = int(meta.get("rewrite_count", 0))
+    except (TypeError, ValueError, OverflowError):
+        rewrite_count = 0
+    raw_style_count = meta.get("style_rewrite_count", 0)
+    try:
+        style_rewrite_count = 0 if isinstance(raw_style_count, bool) else max(0, int(raw_style_count))
+    except (TypeError, ValueError, OverflowError):
+        style_rewrite_count = 0
+    style_drift_unresolved = meta.get("style_drift_unresolved") is True
 
     approved = (
         exists
@@ -211,21 +186,20 @@ def chapter_status(
     #   Reject、needs_review 仍 True——早晨复查入口不变），book_runner 据此在 resume
     #   时跳过而不是重写。独立于 approved / strict_failures（用户手改过的 caveat 章
     #   同样跳过——那是操作者主动行为）。
-    hard_reject = _has_hard_synthetic_reject(meta)
+    hard_reject = has_hard_synthetic_reject(meta)
     caveat_approved = (
         exists
         and not failure
-        and isinstance(meta, dict)
         and bool(meta.get("caveat_approved"))
     )
     # iter077 审查修复：重试耗尽后按 halt 停机的分诊结论（book_runner._mark_panel_halted
     # 落盘），resume 的 stale-reject 自动重写据此让路——halt 语义跨进程存活。
-    panel_halted_raw = meta.get("panel_halted") if isinstance(meta, dict) else None
+    panel_halted_raw = meta.get("panel_halted")
     panel_halted = bool(panel_halted_raw)
     panel_halt_reason = ""
     if isinstance(panel_halted_raw, dict):
         candidate = panel_halted_raw.get("reason")
-        if candidate in {"retry_exhausted", "hard_reject", "external_review_reject"}:
+        if candidate in ("retry_exhausted", "hard_reject", "external_review_reject"):
             panel_halt_reason = str(candidate)
         elif candidate:
             panel_halt_reason = "unknown"
@@ -237,9 +211,9 @@ def chapter_status(
             strict_failures.append("draft_hash_unreadable")
 
     if validate_context:
-        if not isinstance(meta, dict) or not meta:
+        if not meta:
             strict_failures.append("meta_missing")
-        run_context = meta.get("run_context") if isinstance(meta, dict) else None
+        run_context = meta.get("run_context")
         if not isinstance(run_context, dict):
             strict_failures.append("legacy_missing_context")
             run_context = {}
@@ -253,27 +227,7 @@ def chapter_status(
             strict_failures.append("draft_hash_mismatch")
         elif draft_sha and not meta.get("draft_sha256"):
             strict_failures.append("draft_hash_missing")
-        if expected_context:
-            for key in (
-                "start_chapter_id",
-                "start_point_fingerprint",
-                "chapter_plan_item_fingerprint",
-                "plan_fingerprint",
-            ):
-                expected = str(expected_context.get(key) or "")
-                actual = str(run_context.get(key) or "")
-                if expected and actual != expected:
-                    strict_failures.append(f"{key}_mismatch")
-            # iter078 P1-6: model/review_tier 配置指纹。与上面 4 键不同，
-            # 采用「双方都非空才比对」——旧 meta（iter078 前）没有这两键，
-            # actual 为空不算 mismatch（存量零迁移）；两侧都有且不同 →
-            # fail-closed block（mock 残迹混真书从静默跳过变显式拦截，
-            # 且天然不在 stale-reject 白名单）。
-            for key in ("model", "review_tier"):
-                expected = str(expected_context.get(key) or "")
-                actual = str(run_context.get(key) or "")
-                if expected and actual and actual != expected:
-                    strict_failures.append(f"{key}_mismatch")
+        strict_failures.extend(context_mismatches(run_context, expected_context))
         if require_external_review:
             review_path = drafts_dir.parent / "reviews" / f"chapter_{chapter_no:02d}.review.json"
             if not review_path.exists():
@@ -288,7 +242,7 @@ def chapter_status(
                 else:
                     if review.get("external_review_completed") is not True:
                         strict_failures.append("external_review_incomplete")
-                    hard_reject = hard_reject or _has_hard_synthetic_reject(review)
+                    hard_reject = hard_reject or has_hard_synthetic_reject(review)
                     if review.get("verdict") != "Approve":
                         strict_failures.append("external_review_reject")
                     if review.get("needs_human_review"):
@@ -300,23 +254,10 @@ def chapter_status(
                     review_ctx = review.get("run_context")
                     if not isinstance(review_ctx, dict):
                         strict_failures.append("external_review_missing_context")
-                    elif expected_context:
-                        for key in (
-                            "start_chapter_id",
-                            "start_point_fingerprint",
-                            "chapter_plan_item_fingerprint",
-                            "plan_fingerprint",
-                        ):
-                            expected = str(expected_context.get(key) or "")
-                            actual = str(review_ctx.get(key) or "")
-                            if expected and actual != expected:
-                                strict_failures.append(f"external_review_{key}_mismatch")
-                        # iter078 P1-6: 同 meta 侧口径（双方非空才比对）。
-                        for key in ("model", "review_tier"):
-                            expected = str(expected_context.get(key) or "")
-                            actual = str(review_ctx.get(key) or "")
-                            if expected and actual and actual != expected:
-                                strict_failures.append(f"external_review_{key}_mismatch")
+                    else:
+                        strict_failures.extend(context_mismatches(
+                            review_ctx, expected_context, prefix="external_review_",
+                        ))
         if meta.get("story_memory_invalidated"):
             strict_failures.append("story_memory_stale")
         approved = approved and not strict_failures

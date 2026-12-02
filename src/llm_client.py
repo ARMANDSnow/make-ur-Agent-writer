@@ -18,6 +18,7 @@ from pydantic import BaseModel
 
 from .config import ROOT
 from .config import _env_int, _safe_int, get_model_config, prepare_litellm_environment
+from .run_params import MAX_MODEL_REQUESTS_PER_JOB
 from .schemas import model_to_dict
 from .safe_errors import safe_exception_type_name, safe_url
 from .utils import append_jsonl, extract_json_object
@@ -222,7 +223,6 @@ _LLM_MODEL_CONFIGS: ContextVar[dict[str, Dict[str, Any]] | None] = ContextVar(
 _LLM_ACCOUNTING_DEGRADED: ContextVar[bool | None] = ContextVar(
     "llm_accounting_degraded", default=None
 )
-MAX_MODEL_REQUESTS_PER_JOB = 160
 
 
 @contextmanager

@@ -13,6 +13,21 @@ from src.chapter_summary import (
 
 
 class ChapterSummaryTests(unittest.TestCase):
+    def test_planning_summary_uses_only_valid_memory_in_the_kept_window(self) -> None:
+        from src.chapter_summary import render_planning_summary
+        from src.utils import write_json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rolling.json"
+            write_json(path, {"entries": [
+                {"chapter_no": 4, "summary": "future"}, None,
+                {"chapter_no": "2", "rolling_summary": "retained"},
+                {"chapter_no": "?", "summary": "unknown"},
+                {"chapter_no": 1, "summary": "first"},
+            ]})
+            self.assertEqual(render_planning_summary(path, through_chapter=2),
+                             "### ch1\nfirst\n\n### ch2\nretained")
+
     def test_load_save_append_round_trip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rolling.json"

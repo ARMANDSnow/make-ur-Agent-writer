@@ -15,6 +15,20 @@ from src.utils import sha256_text
 
 
 class ChapterStatusTests(unittest.TestCase):
+    def test_malformed_metadata_is_reported_by_strict_status(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            drafts = Path(tmp)
+            (drafts / "chapter_01.md").write_text("body", encoding="utf-8")
+            meta_path = drafts / "chapter_01.meta.json"
+            for meta in (["invalid"], None, {"panel_halted": {"reason": ["invalid"]}}):
+                with self.subTest(meta=meta):
+                    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+                    status = chapter_status(1, drafts, validate_context=True)
+                    self.assertFalse(status["approved"])
+                    self.assertIn("legacy_missing_context", status["strict_failures"])
+                    if meta and isinstance(meta, dict):
+                        self.assertEqual("unknown", status["panel_halt_reason"])
+
     def test_missing_chapter_reports_not_exists(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             status = chapter_status(7, Path(tmp))

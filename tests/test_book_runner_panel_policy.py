@@ -303,6 +303,13 @@ class PanelPolicyLoaderTests(unittest.TestCase):
         self.assertEqual(policy["on_soft_reject"], "halt")
         self.assertTrue(any("on_soft_reject" in w for w in policy["config_warnings"]))
 
+    def test_nonfinite_yaml_allowance_falls_back_to_zero(self) -> None:
+        cfg = {"panel_block_policy": {"max_panel_rejections": float("inf")}}
+        with patch("src.book_runner.load_config", return_value=cfg):
+            policy = _panel_block_policy(emit_stderr=False)
+        self.assertEqual(policy["max_panel_rejections"], 0)
+        self.assertTrue(policy["config_warnings"])
+
     def test_bool_max_rejections_warns_and_falls_to_zero(self) -> None:
         # yaml 裸 true 被 int() 静默变 1——是手误不是配额：回落 0 + 告警。
         cfg = {"panel_block_policy": {"max_panel_rejections": True}}

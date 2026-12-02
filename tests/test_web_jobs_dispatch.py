@@ -315,6 +315,38 @@ class JobsDispatchTests(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("step", data["error"])
 
+    def test_composite_job_validates_future_stages_before_admission(self) -> None:
+        for params in ({"chapters": 0}, {"plan_chapters_target": "bad"}, {"extract_limit": -1},
+                       {"force": []}, {"chapters": 3, "plan_chapters_target": 2}):
+            with self.subTest(params=params), unittest.mock.patch.object(jobs, "start_job") as start:
+                status, _ = self._post_run("alpha", {"step": "auto-pipeline-greenfield", "params": params})
+                self.assertEqual(status, 400)
+                start.assert_not_called()
+        error, options = routes._validated_run_params("auto-pipeline-greenfield", {"force": "false"})
+        self.assertIsNone(error)
+        self.assertIs(options["force"], False)
+
+    def test_invalid_tier_uses_a_fixed_error(self) -> None:
+        status, data = self._post_run("alpha", {"step": "write-book", "params": {"tier": "user material"}})
+        self.assertEqual(status, 400)
+        self.assertNotIn("user material", data["error"])
+
+    def test_invalid_parameter_containers_never_start_a_job(self) -> None:
+        for params in ([], False, "", 0, None):
+            with self.subTest(params=params), unittest.mock.patch.object(jobs, "start_job") as start:
+                status, data = self._post_run("alpha", {"step": "normalize", "params": params})
+                self.assertEqual(status, 400)
+                self.assertIn("object", data["error"])
+                start.assert_not_called()
+
+    def test_force_requires_explicit_recovery_for_all_accepted_boolean_forms(self) -> None:
+        for value in (True, "1", "true", " YES ", "on"):
+            with self.subTest(value=value), unittest.mock.patch.object(jobs, "start_job") as start:
+                status, data = self._post_run("alpha", {"step": "write-book", "params": {"force": value}})
+                self.assertEqual(status, 400)
+                self.assertIn("write-recovery", data["error"])
+                start.assert_not_called()
+
     def test_bad_json_body_400(self) -> None:
         status, _ct, body = routes.dispatch(
             "POST", "/api/workspace/alpha/run", b"not json"

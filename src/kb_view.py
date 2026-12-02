@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from . import paths
+from .chapter_manifest import narrative_order, read_manifest
 from .config import ROOT
-from .utils import read_json, read_json_optional
+from .utils import read_json_optional
 
 
 # Legacy constants — workspace-aware resolution below.
@@ -40,22 +41,7 @@ def _raw_kb(kb_path: Path) -> str:
 
 
 def _manifest_order() -> Dict[str, int]:
-    p = paths.chapter_manifest_path()
-    # iter047B2 H1b: a corrupt manifest must fail-open (read_json would raise).
-    data = read_json_optional(p, []) if p.exists() else []
-    if isinstance(data, dict):
-        data = data.get("chapters", data.get("entries", []))
-    if not isinstance(data, list):
-        return {}
-    # First occurrence wins, matching start_point._index_of. (Defensive: real
-    # chapter_id is a unique primary key, so this only matters on malformed input.)
-    order: Dict[str, int] = {}
-    for i, c in enumerate(data):
-        if isinstance(c, dict):
-            cid = c.get("chapter_id")
-            if cid and cid not in order:
-                order[cid] = i
-    return order
+    return narrative_order(read_manifest(paths.chapter_manifest_path()))
 
 
 def start_safe_knowledge(

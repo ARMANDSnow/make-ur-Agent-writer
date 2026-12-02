@@ -36,6 +36,19 @@ def _seed_bootstrap_root(root: Path) -> None:
 
 
 class AutoBootstrapTests(unittest.TestCase):
+    def test_normalized_sampling_rejects_files_linked_outside_the_book(self) -> None:
+        from src.auto_bootstrap import _normalized_context
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "book"
+            normalized = root / "data" / "normalized_texts"
+            normalized.mkdir(parents=True)
+            other = Path(tmp) / "neighbor.txt"
+            other.write_text("unrelated", encoding="utf-8")
+            (normalized / "v.txt").symlink_to(other)
+            with self.assertRaises(OSError):
+                _normalized_context(root, limit_chars=1000)
+
     def test_bootstrap_global_facts_writes_mock_proposal(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

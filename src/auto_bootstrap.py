@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -612,15 +613,16 @@ def _normalized_context(root: Path, limit_chars: int) -> str:
     # before_start_line_limit uses normalized-coord manifest line ranges, which
     # match the line numbers emitted below. No start point → None → whole file
     # (byte-identical to pre-054); 0 → volume entirely after start → skipped.
-    from . import start_point
+    from . import start_point, workspace_files
 
     parts: List[str] = []
     for path in sorted((root / "data" / "normalized_texts").glob("*.txt")):
         rel = path.relative_to(root)
-        lines = path.read_text(encoding="utf-8").splitlines()
         limit = start_point.before_start_line_limit(path.name)
         if limit == 0:
             continue
+        payload = workspace_files.read_bytes_at_root(root, rel.as_posix(), max_bytes=sys.maxsize)
+        lines = payload.decode("utf-8").splitlines()
         if limit is not None:
             lines = lines[:limit]
         parts.append(f"## {rel}")

@@ -68,19 +68,20 @@ _BASE_TPL = Template(
 </head>
 <body>
 <div class="app $APP_CLASS">
+  <a class="skip-content" href="#main-content">跳到主要内容</a>
   $SIDEBAR
   <div class="sidebar-overlay" data-sidebar-close></div>
   <div class="main">
     <header class="topbar">
       <button type="button" class="btn btn-icon nav-toggle" data-sidebar-toggle aria-label="打开侧栏" aria-controls="app-sidebar" aria-expanded="false">☰</button>
       <a class="btn btn-icon home-btn" href="/" data-leave-guard aria-label="回首页" title="回首页">⌂</a>
-      <nav class="breadcrumb">$BREADCRUMB</nav>
+      <nav class="breadcrumb" aria-label="当前位置">$BREADCRUMB</nav>
       <div class="topbar-actions-wrap">
         <button type="button" class="btn btn-icon topbar-menu-toggle" data-topbar-menu-toggle aria-label="打开页面操作" aria-controls="topbar-actions" aria-expanded="false">⋯</button>
         <div class="topbar-actions" id="topbar-actions">$TOPBAR_ACTIONS</div>
       </div>
     </header>
-    <main class="page">
+    <main class="page" id="main-content" tabindex="-1">
       $MAIN
     </main>
     <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
@@ -197,11 +198,11 @@ def _sidebar(workspaces: Iterable[str], active_workspace: str = "", active_secti
     return (
         '<aside class="sidebar" id="app-sidebar" aria-label="作品导航">'
         '<a class="brand" href="/library" data-leave-guard><span>✦</span> 续写工作台</a>'
+        f'{sections_html}'
         '<div class="sidebar-section sidebar-library">'
         f'<h4>书架 <span>{len(items)}</span></h4>'
         f'<div class="sidebar-library-list">{work_html}</div>'
         '</div>'
-        f'{sections_html}'
         '<div class="sidebar-footer">'
         '<span>仅在本机运行 · 单用户</span>'
         '<span>离线模式可用</span>'
@@ -276,22 +277,18 @@ def _crumbs(parts: Sequence[tuple[str, Optional[str]]]) -> str:
 
 def render_index(workspaces: Iterable[str]) -> str:
     names: List[str] = list(workspaces)
-    empty_hint = "" if names else "还没有小说作品。"
+    empty_hint = "" if names else "创建一本原创小说，或导入本地原文开始续写。"
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">我的作品</p>'
         '<h1>作品列表</h1>'
-        '<p class="muted">查看小说的最近进度，从上次停下的位置继续。</p>'
         '</div>'
         '<div class="shelf-stats" id="shelf-stats"></div>'
         '</header>'
         '<section class="public-toolbar" aria-label="作品筛选与创建">'
         '<div class="field public-search">'
         '<label for="library-search">查找作品</label>'
-        '<input id="library-search" type="search" placeholder="输入作品名称" autocomplete="off" '
-        'aria-describedby="library-search-help">'
-        '<small id="library-search-help">只筛选当前已加载的作品，不会修改作品内容。</small>'
+        '<input id="library-search" type="search" placeholder="输入作品名称" autocomplete="off">'
         '</div>'
         '<div class="cluster public-toolbar-actions">'
         '<a class="btn btn-primary" href="/wizard?type=novel">创建小说作品</a>'
@@ -927,7 +924,6 @@ def render_workspace_chapter_detail(name: str, chapter_no: int, workspaces: Iter
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        f'<p class="eyebrow ornament">第 {chapter_no} 章</p>'
         f'<h1>第 {chapter_no} 章</h1>'
         '<div class="chapter-meta-bar" id="chapter-meta-bar"></div>'
         '</div>'
@@ -952,11 +948,12 @@ def render_workspace_chapter_detail(name: str, chapter_no: int, workspaces: Iter
         # iter 050 (B1/B2): in-place draft edit + re-review
         '<div class="tab-panel" id="tab-edit">'
         '<div class="card"><div class="card-body">'
-        '<div class="field"><label for="draft-edit-area">正文内容（可编辑）</label>'
-        '<textarea id="draft-edit-area" disabled rows="24" placeholder="载入中…"></textarea></div>'
+        '<div class="field"><div class="editor-heading"><label for="draft-edit-area">正文内容</label>'
+        '<span id="draft-character-count" class="muted"></span></div>'
+        '<textarea id="draft-edit-area" disabled rows="24" placeholder="载入中…" aria-describedby="draft-edit-help"></textarea></div>'
         '<p class="muted" id="draft-edit-help">保存后，本章及后文需要复核；请从最早修改章开始“保存并重新检查”。通过后更新正文摘录记忆，旧人物推进不再生效。</p>'
         '<div class="form-actions">'
-        '<button type="button" id="draft-save" disabled class="btn btn-secondary">保存</button>'
+        '<button type="button" id="draft-save" disabled class="btn btn-secondary" aria-keyshortcuts="Control+S Meta+S" title="编辑时按 Ctrl+S 或 ⌘S 保存">保存</button>'
         '<button type="button" id="draft-save-review" disabled class="btn btn-paid" data-ui-action="paid">保存并重新检查</button>'
         '</div>'
         '<div id="draft-edit-status" class="save-state" role="status" aria-live="polite">尚未修改</div>'
@@ -1304,41 +1301,27 @@ _LP_LOGO_SVG = (
 def render_landing() -> str:
     main = (
         '<div class="lp">'
-        '<header class="lp-hero fade-up">'
-        '<div class="lp-hero-brand">' + _LP_LOGO_SVG +
-        '<span class="lp-wordmark">续写工作台</span></div>'
-        '<p class="eyebrow ornament">小说续写与原创工具</p>'
-        '<h1 class="lp-title">把故事从想法带到下一章</h1>'
-        '<p class="lp-lead muted">可以导入本地小说继续创作，也可以从一句话建立原创故事。作品内容保留在本机，是否使用真实生成取决于你之后的设置与逐次确认。</p>'
+        '<header class="lp-hero">'
+        '<div class="lp-intro">'
+        '<h1 class="lp-title">续写工作台</h1>'
+        '<p class="lp-lead">从一句设定开始原创，或接着已有的小说写下去。</p>'
+        '<div class="lp-hero-cta cluster">'
+        '<a class="btn btn-primary" href="/wizard">创建小说作品</a>'
+        '<a class="btn btn-secondary" href="/library">打开已有作品</a>'
+        '</div></div>'
+        '<div class="lp-jacket" aria-hidden="true"><div class="lp-cover">'
+        + _LP_LOGO_SVG + '</div></div>'
         '</header>'
-        '<section class="lp-cards public-entry-grid" aria-label="开始使用">'
-        '<article class="card lp-card fade-up fade-up-1">'
-        '<div class="card-body">'
-        '<div class="lp-card-head"><h2>创建小说作品</h2></div>'
-        '<p class="muted">导入本地原文继续写，或从一句话建立原创故事。选择方式后再填写所需内容。</p></div>'
-        '<div class="card-footer lp-card-footer">'
-        '<a class="btn btn-primary" href="/wizard">创建小说作品</a></div>'
-        '</article>'
-        '<article class="card lp-card fade-up fade-up-2">'
-        '<div class="card-body">'
-        '<div class="lp-card-head"><h2>打开已有作品</h2></div>'
-        '<p class="muted">查看本机已有的小说，了解最近进度并从上次停下的位置继续。</p></div>'
-        '<div class="card-footer lp-card-footer">'
-        '<a class="btn btn-secondary" href="/library">打开已有作品</a></div>'
-        '</article>'
-        '<article class="card lp-card fade-up fade-up-3">'
-        '<div class="card-body">'
-        '<div class="lp-card-head"><h2>短剧模块</h2></div>'
-        '<p class="muted">入口外观暂时保留，当前主线不提供短剧创建、运行或跳转能力。</p></div>'
-        '<div class="card-footer lp-card-footer">'
-        '<button type="button" class="btn btn-secondary" disabled aria-disabled="true">短剧模块暂未开放</button></div>'
-        '</article>'
+        '<section class="lp-process" aria-label="小说创作流程">'
+        '<h2>创作流程</h2>'
+        '<ol><li><strong>准备设定</strong><p>整理人物、世界观与文风。</p></li>'
+        '<li><strong>生成大纲</strong><p>确定故事方向和主线。</p></li>'
+        '<li><strong>生成细纲</strong><p>安排每一章的情节。</p></li>'
+        '<li><strong>撰写正文</strong><p>生成草稿，检查并修订。</p></li></ol>'
         '</section>'
-        '<section class="public-next-step fade-up fade-up-4">'
-        '<h2>接下来会发生什么</h2>'
-        '<ol><li>选择小说创建方式</li><li>填写当前方式需要的内容</li><li>确认运行方式后创建作品</li><li>进入小说工作台继续创作</li></ol>'
-        '<p class="muted">页面初始化失败时，可以重新加载；已有本地作品不会因此改变。</p>'
-        '</section>'
+        '<aside class="lp-availability" aria-label="其他模块">'
+        '<button type="button" class="btn btn-secondary" disabled aria-disabled="true">短剧模块暂未开放</button>'
+        '</aside>'
         '</div>'
     )
     return _render_shell(

@@ -41,13 +41,32 @@ def load_rolling_summary(path: Path | None = None) -> Dict[str, Any]:
     data = read_json_optional(path, _empty_state())
     if not isinstance(data, dict):
         return _empty_state()
-    chapters = data.get("chapters")
+    chapters = data.get("chapters") or data.get("entries")
     compressed = data.get("compressed_older")
     if not isinstance(chapters, list):
         chapters = []
     if not isinstance(compressed, list):
         compressed = []
     return {"chapters": chapters, "compressed_older": compressed}
+
+
+def render_planning_summary(path: Path, *, through_chapter: int | None = None) -> str:
+    """Render the latest three known summaries inside the retained planning window."""
+    summaries = {}
+    for entry in load_rolling_summary(path)["chapters"]:
+        if not isinstance(entry, dict):
+            continue
+        number = entry.get("chapter_no")
+        if isinstance(number, str) and number.isascii() and number.isdecimal() and len(number) <= 9:
+            number = int(number)
+        if type(number) is not int or number < 1:
+            continue
+        if through_chapter is not None and number > through_chapter:
+            continue
+        summary = entry.get("summary") or entry.get("rolling_summary")
+        if isinstance(summary, str) and summary.strip():
+            summaries[number] = summary[:1000]
+    return "\n\n".join(f"### ch{number}\n{summaries[number]}" for number in sorted(summaries)[-3:])
 
 
 def save_rolling_summary(data: Dict[str, Any], path: Path | None = None) -> None:

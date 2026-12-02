@@ -6,9 +6,8 @@ import os
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from pydantic import ValidationError
-
 from . import paths, review_tier, source_excerpts, start_point, style_drift, style_fingerprint, writer_style
+from .chapter_plan import ChapterPlanInvalid, chapter_plan_item_fingerprint, load_plan_index, plan_fingerprint
 from .chapter_summary import append_chapter_summary, latest_ending_state, render_rolling_context
 from .config import ROOT, load_config
 from .continuation_anchor import load_continuation_anchor
@@ -18,12 +17,13 @@ from .kb_view import start_safe_knowledge
 from .linter import NovelLinter, count_chinese_chars
 from .llm_client import LLMClient
 from .manual_facts import global_facts_summary
+from .review_feedback import _blocking_reasons, _format_lint_feedback, _review_feedback
 from .reviewer import review_text
 from .safe_errors import safe_exception_text
-from .schemas import ChapterPlan, ChapterSummary, EntityAdvanceProposalSet, model_to_dict
+from .schemas import ChapterSummary, EntityAdvanceProposalSet, model_to_dict
 from .state import log_event, write_text_atomic
 from .style import load_style_examples
-from .utils import ensure_dir, read_json, read_json_optional, sha256_text, write_json
+from .utils import ensure_dir, read_json, sha256_text, write_json
 
 
 # Legacy constants — kept so iter 014-016 tests that ``patch("src.writer.DRAFTS_DIR", ...)``
@@ -780,32 +780,8 @@ def _enforce_checklist_for_plan(chapter_plan_item: Optional[Dict[str, Any]]) -> 
     return True if len(rels) <= 4 else "warn_only"
 
 
-class ChapterPlanInvalid(ValueError):
-    """chapter_plan.json exists but is corrupt or has the wrong schema.
-
-    iter059 #4: subclasses ValueError so callers already catching ValueError
-    degrade gracefully; write-book readiness converts it into a distinct
-    chapter_plan_invalid blocker (vs chapter_plan_missing) so the user can tell
-    a damaged plan from an absent one.
-    """
-
-
 def _load_chapter_plan() -> Optional[Dict[int, Dict[str, Any]]]:
-    chapter_plan_path = _chapter_plan_path()
-    if not chapter_plan_path.exists():
-        return None
-    # iter059 #4: degrade-read + typed error. A corrupt file (JSONDecodeError),
-    # a non-dict, or valid-JSON-but-wrong-schema (pydantic ValidationError) must
-    # raise ChapterPlanInvalid — not a raw traceback that hard-fails the job or
-    # leaks through GET /readiness as readiness_error:JSONDecodeError.
-    data = read_json_optional(chapter_plan_path, None)
-    if not isinstance(data, dict):
-        raise ChapterPlanInvalid("chapter_plan.json is not a JSON object")
-    try:
-        plan = ChapterPlan(**data)
-    except (ValidationError, TypeError) as exc:
-        raise ChapterPlanInvalid(str(exc)) from exc
-    return {int(item.chapter_no): model_to_dict(item) for item in plan.chapters}
+    return load_plan_index(_chapter_plan_path())
 
 
 def _chapter_plan_item(chapter_plan: Optional[Dict[int, Dict[str, Any]]], chapter_no: int) -> Optional[Dict[str, Any]]:
@@ -824,8 +800,6 @@ def _run_context(
     model: str = "",
     review_tier: str = "",
 ) -> Dict[str, Any]:
-    from .plot_planner import chapter_plan_item_fingerprint, plan_fingerprint
-
     start_chapter_id = start_point.get_start_chapter_id() or ""
     start_fp = start_point.start_point_fingerprint()
     plan_data: Dict[str, Any] = {}
@@ -1368,45 +1342,6 @@ def _propose_entity_advance(
         return []
 
 
-def _format_lint_feedback(lint_issues: List[Dict[str, Any]]) -> str:
-    """Iter 022 B2: lint feedback for writer rewrite loop.
-
-    Groups not_x_but_y hits with explicit per-line line numbers + excerpts
-    so the rewriter sees exactly which sentences to fix, not just an
-    abstract "you hit the rule N times". Other rules keep their original
-    one-line format.
-    """
-    nxy_issues = [i for i in lint_issues if i.get("rule") == "not_x_but_y"]
-    other_issues = [i for i in lint_issues if i.get("rule") != "not_x_but_y"]
-    parts: List[str] = []
-
-    if nxy_issues:
-        total = nxy_issues[0].get("count", len(nxy_issues))
-        parts.append(
-            f"【关键】上一稿命中 AI 对比强调句式 {total} 次，超过阈值。"
-            f"必须把下列每一处都改写为：(a) 动作描述、(b) 感官比喻、或 (c) 断句+重复"
-            f"——任选其一。注意：本反馈不重复违规字面以免污染你的输出，"
-            f"请按行号回到正文定位并改写。"
-        )
-        # Iter 022 fix: list line numbers only (no excerpt content) to avoid
-        # priming the rewriter on the literal "不是X是Y" pattern. Each
-        # violation just gets its line number — the rewriter has the full
-        # draft and can locate the line itself.
-        line_nos = [str(issue.get("line", "?")) for issue in nxy_issues]
-        parts.append(f"  违规行号: {', '.join(line_nos)}")
-
-    for issue in other_issues:
-        rule = issue.get("rule", "lint")
-        count = issue.get("count")
-        count_text = f"，命中 {count} 次" if isinstance(count, int) else ""
-        anchor = issue.get("anchor") or issue.get("excerpt", "")
-        parts.append(
-            f"[规则 {rule}{count_text}] {issue.get('message', '')} "
-            f"锚点：'{anchor}'。"
-        )
-    return "\n".join(parts)
-
-
 def _polish_draft(
     *,
     client: LLMClient,
@@ -1532,124 +1467,3 @@ def _style_rewrite_draft(
         {"role": "user", "content": user_prompt, "cache": False},
     ]
     return _complete_write_text(client, messages, cache_segments).strip()
-
-
-def _review_feedback(report: Dict[str, Any]) -> str:
-    """iter 053b: 分层回灌模板（审查 B2 + 052 九稿横盘实证）。
-
-    052 实跑教训：现行实现把 block 级拒因和普通建议混拼成一段平文字，模型
-    分不清"禁令"与"可选优化"，九稿 panel 5.68→6.16 横盘。本版分四层：
-
-    1. lint 问题（保持置顶，与历史一致）；
-    2. ``## 评审 block 级违例`` —— **不再限定该评审整体 verdict=Reject**：
-       severity=block 但所在评审 Approve（整体因票数被拒）的 issue 此前被
-       漏掉（block-but-Approve 漏灌缺陷）。``_blocking_reasons`` 同口径修改，
-       两个出口不许分裂；
-    3. ``## 必须处理的修改建议`` —— Reject 评审的 major/字符串 issue；
-       改写顾问的结构化建议保留原节标题与 [:5] 截断惯例（iter 024 契约）；
-    4. ``## 可选优化`` —— minor 级 issue 与评审 suggestions。
-    """
-    parts: List[str] = []
-    for issue in report.get("lint_issues", []):
-        parts.append(_format_lint_feedback([issue]))
-
-    block_lines: List[str] = []
-    major_lines: List[str] = []
-    optional_lines: List[str] = []
-    for review in report.get("agent_reviews", []):
-        name = review.get("agent_name", "reviewer")
-        is_reject = review.get("verdict") == "Reject"
-        for issue in review.get("issues", []):
-            if isinstance(issue, dict):
-                severity = str(issue.get("severity", "major")).lower()
-                line = (
-                    f"[{name}] "
-                    f"{issue.get('rule_id', 'issue')} / {issue.get('severity', 'major')} / "
-                    f"{issue.get('anchor', '')}: {issue.get('message', '')}"
-                )
-                if severity == "block":
-                    block_lines.append(line)
-                elif is_reject and severity == "minor":
-                    optional_lines.append(line)
-                elif is_reject:
-                    major_lines.append(line)
-            elif is_reject:
-                major_lines.append(f"[{name}] {issue}")
-        if is_reject:
-            for suggestion in review.get("suggestions", []):
-                optional_lines.append(f"[{name}] suggestion: {suggestion}")
-
-    if block_lines:
-        parts.append("## 评审 block 级违例（逐条禁令，本稿必须全部规避）")
-        for i, line in enumerate(block_lines, 1):
-            parts.append(f"{i}. {line}")
-    if major_lines:
-        parts.append("## 必须处理的修改建议")
-        parts.extend(major_lines)
-    # Iter 024 P1: advisor's structured RewriteSuggestion list gets a
-    # dedicated section so the rewriter prioritizes it. Empty list (or
-    # missing key) → no advisor block. 节标题与 [:5] 截断是既有契约。
-    suggs = report.get("rewrite_suggestions") or []
-    if suggs:
-        parts.append("## 改写顾问建议（按优先级，必须在下一稿处理）")
-        for i, s in enumerate(suggs[:5], 1):
-            if not isinstance(s, dict):
-                continue
-            advisor = s.get("_advisor", "改写顾问")
-            section = str(s.get("section") or "").strip()
-            op = str(s.get("type") or "rewrite").strip()
-            guidance = str(s.get("guidance") or "").strip()
-            parts.append(
-                f"{i}. [{advisor}] [{op}] {section}: {guidance}"
-            )
-    if optional_lines:
-        parts.append("## 可选优化")
-        parts.extend(optional_lines)
-    return "\n".join(p for p in parts if p)
-
-
-def _blocking_reasons(report: Dict[str, Any]) -> List[Dict[str, Any]]:
-    reasons: List[Dict[str, Any]] = []
-    for issue in report.get("lint_issues", []):
-        if issue.get("severity") == "error":
-            reasons.append(
-                {
-                    "reviewer": "deterministic_linter",
-                    "rule_id": issue.get("rule"),
-                    "severity": "block",
-                    "anchor": issue.get("excerpt", ""),
-                    "suggestion": issue.get("message", ""),
-                }
-            )
-    for review in report.get("agent_reviews", []):
-        # iter 053b（审查 B2）：与 _review_feedback 同口径——severity=block 的
-        # issue 不再被"该评审整体 Approve"挡掉（整体因票数 Reject 时，Approve
-        # 评审里的 block 违例此前进不了 last_failure/web 失败面，回灌与失败
-        # 记录两套口径）。非 block 的 issue 仍只取 Reject 评审，行为不变。
-        is_reject = review.get("verdict") == "Reject"
-        suggestions = review.get("suggestions", [])
-        for issue in review.get("issues", []):
-            if isinstance(issue, dict):
-                severity = str(issue.get("severity", "major")).lower()
-                if not is_reject and severity != "block":
-                    continue
-                reasons.append(
-                    {
-                        "reviewer": review.get("agent_name", "reviewer"),
-                        "rule_id": issue.get("rule_id"),
-                        "severity": issue.get("severity", "major"),
-                        "anchor": issue.get("anchor", ""),
-                        "suggestion": issue.get("message") or (suggestions[0] if suggestions else ""),
-                    }
-                )
-            elif is_reject:
-                reasons.append(
-                    {
-                        "reviewer": review.get("agent_name", "reviewer"),
-                        "rule_id": None,
-                        "severity": "major",
-                        "anchor": "",
-                        "suggestion": str(issue),
-                    }
-                )
-    return reasons

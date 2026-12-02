@@ -40,7 +40,7 @@ class ElapsedMsLoggingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "extracted").mkdir()
-            with patch("src.extractor.load_manifest", return_value=_MANIFEST), patch(
+            with patch("src.paths.ROOT", tmp), patch("src.extractor.load_manifest", return_value=_MANIFEST), patch(
                 "src.extractor.EXTRACTED_DIR", tmp / "extracted"
             ), patch("src.extractor.ROLLING_DIR", tmp / "rolling"), patch(
                 "src.extractor.FAILURES_DIR", tmp / "failures"
@@ -88,14 +88,14 @@ class NoChunkCliTests(unittest.TestCase):
         self.assertFalse(parser.parse_args(["rebuild-for-start"]).no_chunk)
 
     def test_extract_handler_forwards_no_chunk(self) -> None:
-        with patch("main.extract_all") as mock_extract:
+        with patch("src.extractor.extract_all") as mock_extract:
             with patch("sys.argv", ["main.py", "extract", "--no-chunk"]):
                 main_module.main()
         mock_extract.assert_called_once()
         self.assertTrue(mock_extract.call_args.kwargs.get("no_chunk"))
 
     def test_extract_handler_default_no_chunk_false(self) -> None:
-        with patch("main.extract_all") as mock_extract:
+        with patch("src.extractor.extract_all") as mock_extract:
             with patch("sys.argv", ["main.py", "extract"]):
                 main_module.main()
         mock_extract.assert_called_once()
@@ -109,7 +109,7 @@ class NoChunkCliTests(unittest.TestCase):
         self.assertIsNone(parser.parse_args(["extract"]).per_chapter_attempts)  # 缺省 None=不整章重试
 
     def test_extract_handler_forwards_per_chapter_attempts(self) -> None:
-        with patch("main.extract_all") as mock_extract:
+        with patch("src.extractor.extract_all") as mock_extract:
             with patch("sys.argv", ["main.py", "extract", "--per-chapter-attempts", "2"]):
                 main_module.main()
         mock_extract.assert_called_once()
@@ -128,7 +128,7 @@ class PerChapterRetryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "extracted").mkdir()
-            with patch("src.extractor.load_manifest", return_value=_MANIFEST), patch(
+            with patch("src.paths.ROOT", tmp), patch("src.extractor.load_manifest", return_value=_MANIFEST), patch(
                 "src.extractor.EXTRACTED_DIR", tmp / "extracted"
             ), patch("src.extractor.ROLLING_DIR", tmp / "rolling"), patch(
                 "src.extractor.FAILURES_DIR", tmp / "failures"

@@ -84,6 +84,34 @@ class PlotPlannerAppendTests(unittest.TestCase):
             encoding="utf-8",
         )
 
+    def test_default_append_starts_after_existing_end(self) -> None:
+        from src import plot_planner
+
+        self._seed_plan(2)
+        result = plot_planner.generate_chapter_plan(append_count=1)
+        self.assertEqual([item["chapter_no"] for item in result["chapters"]], [1, 2, 3])
+        self.assertEqual(result["chapters"][0]["title"], "原章 1")
+
+    def test_bad_append_window_stops_before_model_and_preserves_plan(self) -> None:
+        from src import plot_planner
+        from src.chapter_plan import ChapterPlanInvalid
+
+        path = self.ws_root / "outputs" / "debate" / "chapter_plan.json"
+        for numbers, boundary in [([1, 3], 1), ([2, 1], 2), ([1, 1], 2), ([True, 2], 2), ([1, 2], 3)]:
+            with self.subTest(numbers=numbers, boundary=boundary):
+                plan = _make_plan(len(numbers))
+                for item, number in zip(plan["chapters"], numbers):
+                    item["chapter_no"] = number
+                path.write_text(json.dumps(plan), encoding="utf-8")
+                original = path.read_bytes()
+                with patch.object(plot_planner, "LLMClient") as client:
+                    with self.assertRaises(ChapterPlanInvalid):
+                        plot_planner.generate_chapter_plan(
+                            from_chapter=boundary, append_count=1, preserve_tail=True,
+                        )
+                client.assert_not_called()
+                self.assertEqual(original, path.read_bytes())
+
     def test_append_preserves_existing_head(self) -> None:
         """append +5 from ch10 should keep ch1-10 byte-identical and
         produce ch11-15 with continuous chapter_no."""

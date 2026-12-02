@@ -6,6 +6,11 @@ from pathlib import Path
 from typing import Any, Dict, List
 
 from . import paths
+from .chapter_plan import (
+    EDITABLE_PLAN_ITEM_FIELDS, _ITEM_FINGERPRINT_FIELDS, ChapterPlanInvalid, append_boundary,
+    chapter_plan_item_fingerprint, plan_fingerprint, validate_plan,
+)
+from .chapter_summary import render_planning_summary
 from .config import ROOT
 from .continuation_anchor import load_continuation_anchor
 from .entities import PROMPT_ENTITY_STATE_LIMIT, load_entity_graph, render_active_state
@@ -15,7 +20,7 @@ from .schemas import ChapterPlan, ChapterPlanItem, model_to_dict, model_to_json_
 from . import start_point
 from .state import log_event
 from .style import load_style_examples
-from .utils import read_json_optional, sha256_data, sha256_text, write_json
+from .utils import read_json, read_json_optional, sha256_text, write_json
 
 
 # Legacy constants — kept for iter 014-016 test backward compat
@@ -111,22 +116,18 @@ def generate_chapter_plan(
 
     # Iter 024: append mode pre-reads existing plan, preserves head.
     existing_chapters: list = []
-    existing_start_chapter_id = ""
+    existing: Dict[str, Any] = {}
     if append_count > 0:
         if not chapter_plan_path.exists():
             raise FileNotFoundError(
                 "cannot --append without existing chapter_plan.json; run plan-chapters first"
             )
-        from .utils import read_json as _read_json
-        existing = _read_json(chapter_plan_path, {})
-        existing_start_chapter_id = str(existing.get("start_chapter_id") or "")
-        all_existing = existing.get("chapters", []) or []
-        existing_chapters = all_existing[:from_chapter] if from_chapter > 0 else all_existing
+        existing = read_json_optional(chapter_plan_path)
+        if not isinstance(existing, dict):
+            raise ChapterPlanInvalid("chapter_plan.json is not a JSON object")
     elif chapter_plan_path.exists() and not force:
         raise FileExistsError("chapter_plan.json already exists; use --force to overwrite")
 
-    from .story_memory import require_current
-    require_current(chapter_plan_path.parent.parent / "drafts", from_chapter + 1 if append_count > 0 else 10001)
     outline = outline_path.read_text(encoding="utf-8")
     # iter 053a: before trusting the outline, check its provenance against the
     # CURRENT start point (the 052 accident: a "四部曲结局后"-era outline was
@@ -160,23 +161,6 @@ def generate_chapter_plan(
             "或 decisions.json 缺失）。建议重跑 `python main.py debate --force` "
             "刷新大纲指纹后再规划。"
         )
-    entity_state = render_active_state(
-        load_entity_graph(), max_chars=PROMPT_ENTITY_STATE_LIMIT
-    )
-    style_examples = load_style_examples()[:3000]
-    facts = global_facts_summary()
-    # Iter 021: plot_planner used to plan a 30-chapter arc without ever
-    # seeing the KB (compress output), the rolling chapter summary from
-    # already-written chapters, or the continuation_anchor. Result:
-    # re-plans were "blind" — same plot beats invented over and over,
-    # and changing start_point + bootstrap-anchor still produced plans
-    # rooted in the old outline / KB. Inject all three so re-planning
-    # can respond to actual story progress AND honor the configured
-    # start point. The anchor in particular is the iter 021 fix for
-    # "I set start=longzu_4 but plan still says 3E exam".
-    knowledge = _load_knowledge()
-    rolling = _load_rolling_summary()
-    anchor = load_continuation_anchor()
     start_chapter_id = start_point.get_start_chapter_id()
     # iter 051b (F6): both gates now go through the centralized
     # start_point.enforce_consistency (single entry-point shared with
@@ -191,7 +175,7 @@ def generate_chapter_plan(
     if append_count > 0 and require_start_point:
         plan_failures = start_point.enforce_consistency(
             require_start_point=True,
-            plan_data={"start_chapter_id": existing_start_chapter_id},
+            plan_data={"start_chapter_id": existing.get("start_chapter_id") or ""},
         )
         if "start_chapter_id_missing" in plan_failures:
             raise ValueError(
@@ -203,6 +187,11 @@ def generate_chapter_plan(
                 "existing chapter_plan.json start_chapter_id does not match the "
                 "current start point; regenerate the plan before appending"
             )
+    if append_count > 0:
+        from_chapter = append_boundary(existing, from_chapter)
+        existing_chapters = existing["chapters"][:from_chapter]
+    from .story_memory import require_current
+    require_current(chapter_plan_path.parent.parent / "drafts", from_chapter + 1 if append_count > 0 else 10001)
     # iter 054b: extraction coverage闸 promoted from readiness warn (053g) to a
     # hard blocker HERE. The K chapters before the start (incl. start) feed the
     # KB/entity_graph base via extract→compress→bootstrap; a gap there锚 the
@@ -221,6 +210,14 @@ def generate_chapter_plan(
             "run `extract --volume <起点所在卷>` (or `rebuild-for-start`) so the "
             "KB/entity_graph base is current before planning"
         )
+    entity_state = render_active_state(load_entity_graph(), max_chars=PROMPT_ENTITY_STATE_LIMIT)
+    style_examples = load_style_examples()[:3000]
+    facts = global_facts_summary()
+    knowledge = _load_knowledge()
+    rolling = render_planning_summary(
+        paths.rolling_summary_path(), through_chapter=from_chapter if append_count > 0 else None,
+    )
+    anchor = load_continuation_anchor()
     start_point_context = _format_start_point_context(start_chapter_id)
 
     # Iter 024: when in append mode, ask LLM for exactly `append_count`
@@ -272,16 +269,14 @@ def generate_chapter_plan(
             raise ValueError("chapter_plan_incomplete_generated_tail")
         merged_chapters = list(existing_chapters) + new_chapters
         if preserve_tail:
-            merged_chapters += [item for item in all_existing if int(item["chapter_no"]) > from_chapter + append_count]
+            merged_chapters.extend(existing["chapters"][from_chapter + append_count:])
         # Preserve overall_arc from existing (don't let LLM rewrite the
         # global arc just because it's appending a tail).
-        from .utils import read_json as _read_json
-        old = _read_json(chapter_plan_path, {})
         data: Dict[str, Any] = {
             "target_chapters": len(merged_chapters),
-            "overall_arc": old.get("overall_arc", new_data.get("overall_arc", "")),
+            "overall_arc": existing.get("overall_arc", new_data.get("overall_arc", "")),
             "chapters": merged_chapters,
-            "start_chapter_id": old.get("start_chapter_id", start_chapter_id),
+            "start_chapter_id": existing.get("start_chapter_id", start_chapter_id),
             "generated_by": (
                 f"plot_planner_v1_append (existing 1..{from_chapter} preserved, "
                 f"ch{from_chapter+1}..{from_chapter+append_count} new)"
@@ -318,67 +313,6 @@ def generate_chapter_plan(
     _attach_plan_fingerprints(data, start_chapter_id=start_chapter_id)
     write_json(chapter_plan_path, data)
     return data
-
-
-# Iter 050 (B-M-2): the fingerprint input is an explicit whitelist of the
-# semantic fields of ``ChapterPlanItem``. Previously a blacklist excluded
-# bookkeeping fields ({chapter_plan_item_fingerprint, plan_fingerprint,
-# start_point_fingerprint}) plus ``segments`` (iter 046: writing-time
-# decomposition, not plan semantics) — meaning any future schema field would
-# silently enter the hash and invalidate every written chapter's stored
-# fingerprint. With the whitelist, adding a field to the fingerprint is an
-# explicit decision here. For canonical (model-produced) plan items the two
-# filters select the same keys, so hashes are byte-identical — no migration.
-_ITEM_FINGERPRINT_FIELDS: tuple = (
-    "chapter_no",
-    "title",
-    "opening_scene",
-    "key_events",
-    "relationships_in_play",
-    "ending_hook",
-    "target_chinese_chars",
-    "plot_purpose",
-)
-
-# Iter 050: fields the structured edit endpoint may change. ``chapter_no``
-# stays immutable (renumbering breaks append mode + draft filename mapping)
-# and ``segments`` is not exposed in v1 (regenerate instead).
-EDITABLE_PLAN_ITEM_FIELDS = frozenset(_ITEM_FINGERPRINT_FIELDS) - {"chapter_no"}
-
-
-def chapter_plan_item_fingerprint(item: Dict[str, Any]) -> str:
-    """Stable fingerprint for a single chapter plan item."""
-
-    stable = {key: item[key] for key in _ITEM_FINGERPRINT_FIELDS if key in item}
-    return sha256_data(stable)
-
-
-def plan_fingerprint(data: Dict[str, Any]) -> str:
-    """Stable fingerprint for the GLOBAL plan context consumed by writer/reviewer.
-
-    iter057 (P0-A fix): the ``chapters`` whole-list and ``target_chapters`` were
-    removed from the hash. Per-chapter consistency is owned by
-    ``chapter_plan_item_fingerprint`` (checked per chapter in
-    ``book_runner._plan_metadata_failures``); ``plan_fingerprint`` now covers only
-    the plan-wide context that is NOT specific to any single chapter (overall_arc +
-    start-point identity). This makes ``--replan-every`` append-mode safe: an
-    appended tail no longer rewrites the fingerprint frozen in already-written
-    chapters' meta (which used to flip every written chapter to
-    ``plan_fingerprint_mismatch`` → not ``skipped_approved`` → ``BookRunBlocked``
-    on the next segment's re-walk, or ``--force`` re-writes that double-mutate the
-    entity graph). Global edits (overall_arc / start point moved) still flip it, so
-    "start point moved → old plan stale" detection is preserved. schema_version
-    1→2 marks the algorithm change (migrate existing data with
-    ``scripts/migrate_plan_fingerprints.py``).
-    """
-
-    payload = {
-        "schema_version": 2,
-        "overall_arc": data.get("overall_arc", ""),
-        "start_chapter_id": data.get("start_chapter_id", ""),
-        "start_point_fingerprint": data.get("start_point_fingerprint", ""),
-    }
-    return sha256_data(payload)
 
 
 def _attach_plan_fingerprints(
@@ -420,8 +354,7 @@ def apply_chapter_plan_item_edit(chapter_no: int, fields: Dict[str, Any]) -> Dic
     Non-edited items are kept byte-identical (no model round-trip of the
     whole plan), so their stored fingerprints in already-written chapters'
     meta survive an edit of a *different* chapter at the item level. The
-    plan-level ``plan_fingerprint`` still changes — written chapters going
-    strict-stale after any plan edit is the accepted product semantics.
+    global plan fingerprint covers the arc and start point only.
 
     Raises ``FileNotFoundError`` (no plan), ``KeyError`` (chapter not in
     plan), ``ValueError`` (non-editable field or validation failure).
@@ -429,15 +362,13 @@ def apply_chapter_plan_item_edit(chapter_no: int, fields: Dict[str, Any]) -> Dic
 
     from pydantic import ValidationError
 
-    from .utils import read_json
-
     chapter_plan_path = _chapter_plan_path()
     if not chapter_plan_path.exists():
         raise FileNotFoundError("chapter_plan.json not found; run plan-chapters first")
     data = read_json(chapter_plan_path, {})
-    if not isinstance(data, dict):
-        raise ValueError("chapter_plan.json is not a JSON object")
-    chapters = data.get("chapters", []) or []
+    if not isinstance(data, dict) or not isinstance(data.get("chapters"), list):
+        raise ChapterPlanInvalid("chapter_plan.json has an invalid chapter list")
+    chapters = data["chapters"]
 
     unknown = set(fields) - EDITABLE_PLAN_ITEM_FIELDS
     if unknown:
@@ -469,12 +400,7 @@ def apply_chapter_plan_item_edit(chapter_no: int, fields: Dict[str, Any]) -> Dic
         raise ValueError(f"validation failed: {details}") from exc
 
     chapters[idx] = model_to_dict(validated)
-    try:
-        ChapterPlan(**{**data, "chapters": chapters})
-    except ValidationError as exc:
-        raise ValueError(f"plan validation failed: {exc}") from exc
-
-    data["chapters"] = chapters
+    validate_plan(data)
     _attach_plan_fingerprints(data, start_chapter_id=None, refresh_start_point=False)
     write_json(chapter_plan_path, data)
     return data
@@ -536,34 +462,6 @@ def _load_knowledge() -> str:
     from .kb_view import start_safe_knowledge
 
     return start_safe_knowledge()[:5000]
-
-
-def _load_rolling_summary() -> str:
-    """Iter 021: read last 3 rolling-summary entries as compact block. Empty
-    string if rolling_chapter_summary.json doesn't exist or has no entries.
-
-    Handles both ``{"chapters": [...]}`` (current schema produced by
-    ``chapter_summary.append_chapter_summary``) and the legacy
-    ``{"entries": [...]}`` form just in case.
-    """
-    p = paths.rolling_summary_path() if paths.workspace_name() else ROOT / "outputs" / "drafts" / "rolling_chapter_summary.json"
-    if not p.exists():
-        return ""
-    from .utils import read_json
-    data = read_json(p, {})
-    if not isinstance(data, dict):
-        return ""
-    entries = data.get("chapters") or data.get("entries") or []
-    if not entries:
-        return ""
-    last_n = entries[-3:]
-    pieces = []
-    for e in last_n:
-        ch_no = e.get("chapter_no", "?")
-        summary = (e.get("summary") or e.get("rolling_summary") or "")[:1000]
-        if summary:
-            pieces.append(f"### ch{ch_no}\n{summary}")
-    return "\n\n".join(pieces)
 
 
 def _build_planner_prompt(
