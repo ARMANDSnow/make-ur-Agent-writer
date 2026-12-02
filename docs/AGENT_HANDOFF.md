@@ -6,18 +6,18 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 170 / 2026-09-06 |
-| Accepted implementation commit | `5882a335803b65f7bbf12539c82b2c758f8c8007` |
-| 日期 / accepted iteration | 2026-09-06 / iter170 |
-| Active iteration | none；iter170已收官，真实三章及恢复通过 |
+| 更新时间 | iter 171 / 2026-12-02 |
+| Accepted implementation commit | `ddaa2b4c401701989e89e3cb5256e6a86b5195e7` |
+| 日期 / accepted iteration | 2026-12-02 / iter171 |
+| Active iteration | none（iter171 已收官） |
 | 产品主线 | `main` 只支持小说原创与导入续写；完整小说+短剧快照在 `codex/short-drama` |
-| implementation | `5882a33`（F25；主体及F01–F24见iteration） |
-| 标准验收 | schema v3、`canonical-novel-mock-offline`、`mock-functional`、passed；1981 tests / 15 steps / 96 秒；run `48d32684f8c0482c8b2e7c2903daba63`；tracked scope clean |
+| implementation | `ddaa2b4`（小说 SOP、命令与创作工作台重构） |
+| 标准验收 | schema v3、`canonical-novel-mock-offline`、`mock-functional`，2035 tests / 15 steps / 82 秒。run `4bda65863b3b4aa1a5a4655509540cd2`，tracked scope clean |
 | workspace 类型 | 可识别：`novel`、legacy `drama`；main 可创建/枚举/运行：仅 `novel` |
 | 短剧 UI | 首页与作品列表保留原生 disabled 卡片按钮；无 href、handler 或跳转目标 |
 | 短剧数据 | main 隐藏并 fail-closed；不读取业务内容，不迁移、不修改、不删除 |
 | 发布状态 | 本轮仅本地分支和提交；未 push、未建 PR |
-| 本轮范围 | F01–F11、F13–F25已修复；真实三章与恢复达provider-validated。F12上游忽略输出上限保留；10–20章/SLA及评分稳定性不在本次通过结论内 |
+| 本轮范围 | 素材、规划、写作评审、runner、CLI 和 Web 同步重构。原创/导入续写均在临时合成作品完成 HTTP 实测。真实模型最近一次证据为 iter170。 |
 
 ## Capability Map
 
@@ -34,12 +34,9 @@
 
 ## Latest Accepted Evidence
 
-- 工程：`5882a335803b65f7bbf12539c82b2c758f8c8007` 上 canonical schema v3 / `canonical-novel-mock-offline`，1981 tests / 15 steps / 96秒 passed，run `48d32684f8c0482c8b2e7c2903daba63`，tracked scope clean，等级仅 `mock-functional`。
-- correctness、security/boundary 与 Web/计费只读审查及各次增量复审已完成；实际发现均先记录方案再修复。F25最后81项聚焦及两路独立复审通过，坏类型halt原因P2已修。
-- 浏览器：慢GET编辑禁用、双标签CAS冲突保留输入、任务终态/未知状态、预算和请求上限、取消与恢复确认实际点击通过，等级 `local-e2e`。
-- 真实链：干净工作区完成第三部末尾起点的10章知识提取、准备、36次辩论发言与完整投票、大纲和3章细纲；3章正文均通过严格内外审，外审完成凭证、正文hash、当前计划/起点与滚动记忆一致。恢复任务`ceff8cd2abd74dc7ac51e21ef38f6626`完成；实际Web再次提交完成范围，任务`53b62a0c30b442aab6f4472a1bc3b580`成功，零新增模型请求且9个正文/meta/review文件不变。
-- 等级：上述有界三章及恢复为 `provider-validated`，保留中途上游失败、45分钟超时和第三章外审拒稿的真实历史。F24修复前的提前approved投影不作最终证据；最终以明确完成凭证和严格检查为准。源文件SHA256未变化，未读取旧工作区衍生产物。
-- 计量：按用户USD0.01/百万输入输出token估算；provider忽略输出token上限，估算不是账单或严格费用上界。用户已明确暂不考虑预算继续测试。历史未知费用仍保留，不将unknown计作零。
+- iter171 工程验收使用 schema v3 / `canonical-novel-mock-offline`，implementation `ddaa2b4`，2035 tests / 15 steps / 82 秒，`mock-functional`，`tracked_scope_clean=true`，run `4bda65863b3b4aa1a5a4655509540cd2`。
+- 本地 HTTP 的两条路径都完成准备、辩论、细纲与正文写盘。默认 mock 的拒稿保留为可重试。桌面浏览器验证工作台、书架搜索清除、编辑保存回读，移动侧栏支持 Escape 和焦点恢复。13 个主要页面在 360/768/1440px 均无整页横向溢出。
+- 真实模型最近一次证据仍是 iter170 的有界三章与恢复（`5882a33`）。原始范围、外审凭证、成本估算和零新增调用的复验记录见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。10–20 章、质量稳定性及服务级 SLA 仍待验证。
 
 ## Retained Working Memory
 
@@ -96,6 +93,8 @@
 
 ## Open Gaps
 
+- 独立 CLI 提取进程若同时遇到同一章缓存缺失，仍可能重复调用。执行前会复查已发布的结果。
+
 1. iter168旧entity graph请求仍为 `submission_unknown`，无权威对账不得重提。iter170全新工作区真实3章通过；10–20章长跑仍未验证。
 2. Web 仍是本机个人研究工具，未做公网身份认证、多租户隔离或服务级 SLA。
 3. Aeloon 集成状态继续由 [`AELOON_INTEGRATION.md`](AELOON_INTEGRATION.md) 单独维护。
@@ -138,4 +137,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-iter170完成：F01–F11及F13–F25经聚焦、独立审查、implementation commit与canonical闭环。真实准备、规划、三章严格审核/记忆及完成范围零请求恢复通过；新增外审完成凭证防止超时后误跳章，外审明确软拒稿可经确认归档重生成。accepted implementation为5882a33；F12、10–20章、质量稳定性和服务级SLA仍保留边界。仅本地提交，未push。
+iter171（2026-12-02）把 CLI、准备、细纲和审核拆为独立职责，并让 API 和后台共用作品模式与额度规则。书架与正文编辑器完成桌面及移动验收。三路只读审查及修复聚焦回归已完成。当前离线实现 implementation `ddaa2b4`，2035 tests / 15 steps / 82 秒，`mock-functional`，`tracked_scope_clean=true`。逐项记录见 [iter171](iterations/iteration_171_novel_workflow_refactor.md)。

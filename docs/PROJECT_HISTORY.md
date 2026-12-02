@@ -96,6 +96,7 @@
 | 168 | 小说续写体检与付费安全闭环 | mutation/intent/framing、metadata-only terminal、逐章 current-plan freshness、bounded JSONL、冻结定价/预算；真链 unknown 零重提 |
 | 169 | 小说编辑与长程续写可靠性 | 保存版本确认、手改记忆恢复、单步取消、代理保留、人工大纲版本、lint 失败归档、全书规划窗口与伏笔证据 |
 | 170 | 小说真实三章与恢复可靠性闭环 | 合集边界、版本保护、任务/计量、取消、规划上下文、完整稿复用、外审完成凭证及明确拒稿受控恢复 |
+| iter171 | 小说链路与创作工作台重构 | 47 个命令按域注册、统一素材边界和评审规则，完成双创作模式与三视口验收 |
 
 ## Iteration Implementation Index
 
@@ -243,6 +244,7 @@
 | 167 | 安全拆分短剧并建立 novel-only 边界 | `main.py`、`src/web/`、`scripts/verify.sh`、`scripts/check_novel_only_boundary.py`、`tests/test_iter167_novel_only_split.py` |
 | 168 | 闭环小说 mutation、异常、freshness 与日志边界 | `src/llm_client.py`、`src/safe_*.py`、`src/web/`、`integrations/novel_client/`、`tests/test_iter168_novel_health_security.py` |
 | 169 | 编辑版本与衍生记忆恢复，分段规划和伏笔证据 | `src/story_memory.py`、`src/web/`、`src/book_runner.py`、`src/foreshadowing.py`、`tests/test_iter169_reliability.py` |
+| 171 | 重构素材、细纲、审核、CLI 和工作台 | `src/cli/`、`src/chapter_manifest.py`、`src/chapter_plan.py`、`src/runner_panel.py`、`src/web/assets/` |
 
 ## Durable Decisions
 
@@ -309,6 +311,8 @@
 - 耗时的 canonical + `verify.sh` + preflight 放在上述修复之后，作为最终全量闸门只跑一次；最终闸门失败时再按失败范围修复和重验。
 
 ## Engineering Lessons
+
+- 新增命令先解析参数，在选定作品及校验其类型之前加载运行配置，最后载入执行服务。HTTP 和后台任务共享模式规则，仍各自在实际入口复验。需要跨章顺序时保留可辨认章节 ID，付费抽取再严格校验拟处理的素材、缓存和行区间。
 
 1. **配置语义必须直观且硬校验**：早期 `rewrite_max` 的含义与名字不一致，最终改为 `max_review_attempts` 并移除兼容分支。模糊配置会变成运行时事故。
 2. **Prompt 约束不能替代本地 normalization**：真模型曾返回空 ballot、缺字段 review 和近似 JSON。可靠路径需要 schema、repair、retry 与 fail-closed fallback 配合。

@@ -40,7 +40,11 @@
 
 ## Acceptance Result
 
-待验收。
+- A171-01 通过。对照旧版 argparse 的 47 个顶层命令、嵌套命令和参数合同；素材、章节、审核、生产 runner 和 CLI 的聚焦测试通过。临时合成原创新书与三章导入作品经 HTTP 完成准备、辩论、两章细纲和第一章写盘；默认 mock 拒稿后两者均为 `retry_required`。
+- A171-02 通过。模式、额度、起点、严格整数、错误输入、上下文、清单路径及缓存并发均有聚焦回归。公开章节清单只含展示字段，非法 tier 错误使用固定文案。
+- A171-03 通过（`local-e2e`）。实际浏览器验证书架过滤/清除、进入四阶段工作台、章节编辑实时计数、Ctrl+S 保存和刷新回读、窄屏打开侧栏和 Escape 焦点恢复。13 个页面在 360、768、1440 像素检查无整页横向溢出。
+- A171-04 通过。correctness、security/boundary 与独立 Web/UX 审查分别覆盖命令与工作区顺序、付费前守门/缓存输入、资源布局及键盘操作。有效问题已复核、修复并做聚焦回归。在 `ddaa2b4c401701989e89e3cb5256e6a86b5195e7` 上执行 `bash scripts/verify.sh`，schema v3 / `canonical-novel-mock-offline`，2035 tests / 15 steps / 82 秒，run `4bda65863b3b4aa1a5a4655509540cd2`，tracked scope clean，等级 `mock-functional`。
+- 当前实现的真实模型质量、费用、10–20 章稳定性待验证。两个独立提取进程在同一章均未发布缓存时仍可能各调用一次；本轮覆盖的是已发布缓存复用。
 
 ### Knowledge Promotion
 
