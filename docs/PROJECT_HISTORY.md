@@ -97,6 +97,7 @@
 | 169 | 小说编辑与长程续写可靠性 | 保存版本确认、手改记忆恢复、单步取消、代理保留、人工大纲版本、lint 失败归档、全书规划窗口与伏笔证据 |
 | 170 | 小说真实三章与恢复可靠性闭环 | 合集边界、版本保护、任务/计量、取消、规划上下文、完整稿复用、外审完成凭证及明确拒稿受控恢复 |
 | iter171 | 小说链路与创作工作台重构 | 47 个命令按域注册、统一素材边界和评审规则，完成双创作模式与三视口验收 |
+| iter172 | 短剧与 Aeloon 退役 | 移除剩余导航与插件分发入口，保留小说通用接口与旧作品隔离 |
 
 ## Iteration Implementation Index
 
@@ -245,6 +246,7 @@
 | 168 | 闭环小说 mutation、异常、freshness 与日志边界 | `src/llm_client.py`、`src/safe_*.py`、`src/web/`、`integrations/novel_client/`、`tests/test_iter168_novel_health_security.py` |
 | 169 | 编辑版本与衍生记忆恢复，分段规划和伏笔证据 | `src/story_memory.py`、`src/web/`、`src/book_runner.py`、`src/foreshadowing.py`、`tests/test_iter169_reliability.py` |
 | 171 | 重构素材、细纲、审核、CLI 和工作台 | `src/cli/`、`src/chapter_manifest.py`、`src/chapter_plan.py`、`src/runner_panel.py`、`src/web/assets/` |
+| 172 | 移除专用插件并统一小说工作区检查 | `integrations/`、`src/web/workspace_meta.py`、`src/cli_workspace.py`、`tests/test_iter167_novel_only_split.py` |
 
 ## Durable Decisions
 
@@ -293,9 +295,9 @@
 ### Keep product branches and legacy data fail-closed
 
 - iter167 将完整小说+短剧基线固定在 `codex/short-drama`，main 仅支持 novel。分支保存的是可运行快照，不是从主线删除历史审计记录。
-- “可识别 workspace 类型”与“当前分支支持类型”必须分开：legacy `drama` metadata 只用于防止误判为小说，不能因此获得创建、枚举、direct route、import、trash 或 mutation 能力。
+- iter172 后只接受小说类型。未知声明统一拒绝，包括 CLI 直接访问、根目录导入与回收站。缺少元数据的旧小说仍可按历史规则处理。
 - destructive 操作不能只在路径检查后执行。trash restore/purge 需要锁、nofollow parent fd、对象 identity 二次匹配和 dir-fd 操作；unsupported 与不存在对公开调用方使用相同投影，避免泄漏隐藏数据存在性。
-- novel-only 静态检查必须覆盖 generic media/production 名称，而不只搜索 `drama` 字面量；允许项限定为禁用入口、legacy sentinel、迁移说明和历史审计。
+- novel-only 静态检查必须覆盖 generic media/production 名称，而不只搜索 `drama` 字面量；当前发行代码移除专属分支，仅隔离回归测试引用退役标识。
 
 ### Separate current truth from history
 
@@ -399,5 +401,5 @@
 - iter156 在 implementation `cd01ebe` 上 canonical 2956 tests / 15 steps / 466 秒通过，run `b289f10090de435f9174dc1ab54d3d15`，等级 `mock-functional` / `canonical-mock-offline`；mandatory loopback 与 Phase E 5 路由 × 3 视口、Phase C/D/短剧回归浏览器证据为 `local-e2e`。小说 Web Phase A-E 已全部落到生产 Web；四视角 findings 全部修复，无剩余 P1/P2，未调用真实 provider。
 - 早期阶段测试数、调用数、成本估算与具体 snapshot 是当时证据，不代表当前值；需要时读对应 iteration 001-019。
 - 真模型小说路径曾完成 extract、debate、write/review、原创 premise 多章和深起点续写样本；最新生产证据与仍待授权项以 handoff 为准。
-- Aeloon 的 PR、部署方式和 vendored 同步状态由 [`AELOON_INTEGRATION.md`](AELOON_INTEGRATION.md) 单独维护，不在这里复制。
+- iter172 退役 Aeloon 适配器及专用同步与启动流程，独立小说 HTTP 客户端和 MCP 继续维护。清理前的状态可查 [历史集成记录](https://github.com/ARMANDSnow/make-ur-Agent-writer/blob/078e82e3f59351c8b9ee56c0aef985b9840d1b3e/docs/AELOON_INTEGRATION.md)。
 - 历史 roadmap 与 `PLAN_DRAFT` 是决策快照，保留在 `iterations/`，但不属于默认记忆入口。

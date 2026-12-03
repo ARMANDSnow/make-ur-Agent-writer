@@ -34,7 +34,10 @@
 
 ## Acceptance Result
 
-待验收。
+- A172-01 通过。发行文件边界检查通过，产品页和当前安装说明已移除退役入口。三路只读审查分别覆盖正确性、安全与 Web/集成，发现项已修复并通过聚焦回归。
+- A172-02 通过（`local-e2e`）。真实回环 HTTP 的首页、书架和向导均返回 200，退役 API 与隐藏作品直达返回 404。独立 MCP 注册八项工具，其中列出作品经实际 HTTP 返回合成小说，未列出旧类型。未运行第三方宿主或其 stdio 客户端。
+- A172-03 通过。实现 `57c7f40520858c7a07dbc5647b7ab1e81f5783f2` 上运行一次标准验收，1999 tests / 15 steps / 85 秒，schema v3 / `canonical-novel-mock-offline` / `mock-functional`，run `d7d30d64415d4cd7aa76b3fcad26af80`，`tracked_scope_clean=true`。本轮仅使用 mock。
+- A172-04 分两次正常推送。第一轮与 GitHub 核对为 `078e82e`。本收官提交为第二轮推送目标，推送后的实际 SHA 通过 `git ls-remote origin refs/heads/main` 核对并记录在交付回执。
 
 ### Knowledge Promotion
 - `decision`: `promoted`
