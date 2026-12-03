@@ -7,7 +7,7 @@
 | 项目 | 当前事实 |
 |---|---|
 | 更新时间 | iter 172 / 2026-12-03 |
-| Accepted implementation commit | `57c7f40520858c7a07dbc5647b7ab1e81f5783f2` |
+| Accepted implementation commit | `3e6e021cfe3a82b6c30c114125ad4ff9cd632aa8` |
 | Active iteration | none（iter172 已收官） |
 | 产品主线 | 小说原创与导入续写；保留独立本地 Web、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
