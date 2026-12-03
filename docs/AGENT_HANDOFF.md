@@ -7,7 +7,7 @@
 | 项目 | 当前事实 |
 |---|---|
 | 更新时间 | iter 172 / 2026-12-03 |
-| Accepted implementation commit | `3e6e021cfe3a82b6c30c114125ad4ff9cd632aa8` |
+| Accepted implementation commit | `b5fe6351a00f7e332654f1d6ea2e255c5a757c01` |
 | Active iteration | none（iter172 已收官） |
 | 产品主线 | 小说原创与导入续写；保留独立本地 Web、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
@@ -118,4 +118,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-03（在 iter172 收官后未另起迭代）：完成项目记忆体系瘦身与 harness 升级——将短剧专属历史与 4 份历史过程文档归档至 [`archive/`](archive/README.md)，默认必读三文件压至 ~31 KB，README 改为固定链接指向本文，本地 `.claude/skills/` 改为指向 `.agents/skills/` 的软链接，并在 `check_agent_harness.py` 增加 40 KB 体积硬上限、README 摘要拦截与软链门禁。最近功能迭代仍为 [iter172](iterations/iteration_172_retire_modules.md)。
+2026-12-03（在 iter172 收官后未另起迭代）：完成项目记忆体系瘦身与 harness 升级——将短剧专属历史、65 条纯短剧逐轮索引与 4 份历史过程文档归档至 [`archive/`](archive/README.md)，默认必读三文件压至 ~32 KB，README 改为固定链接指向本文，本地 `.claude/skills/` 改为指向 `.agents/skills/` 的软链接，并在 `check_agent_harness.py` 增加 40 KB 体积硬上限、README 摘要拦截与软链门禁。最近功能迭代仍为 [iter172](iterations/iteration_172_retire_modules.md)。
