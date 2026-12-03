@@ -1,5 +1,4 @@
-"""Host-agnostic operations + formatting shared by the Aeloon plugin and the
-MCP server (iter 049).
+"""Novel operations and Markdown formatting for HTTP clients and MCP tools.
 
 Every ``op_*`` coroutine takes a :class:`~integrations.novel_client.NovelClient`,
 an optional :class:`NovelOpsConfig`, and an optional ``emit`` progress callback

@@ -2,7 +2,7 @@
 
 Zero third-party dependencies: blocking ``urllib`` calls are offloaded to a
 worker thread via ``asyncio.to_thread`` so the public coroutine methods never
-stall the caller's event loop (Aeloon / MCP hosts are asyncio-based). The
+stall the caller's event loop. The
 contract mirrors ``src/web/routes.py`` — see ``docs/iterations/iteration_049_PLAN.md``.
 """
 

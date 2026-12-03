@@ -2,7 +2,7 @@
 
 > 本仓库的工程上下文、进入工作流前必读清单、工程铁律、迭代记录格式与关键路径速查，统一维护在 [AGENTS.md](AGENTS.md)。当前进度只读 [docs/AGENT_HANDOFF.md](docs/AGENT_HANDOFF.md)，历史按需读取。
 >
-> Claude Code 原生优先读 `CLAUDE.md`，故此处用 `@` import 引入 `AGENTS.md`，确保任何 claude 会话进入本仓库即自动加载铁律（与 Aeloon-Pro 的做法一致，单一真实来源仍是 `AGENTS.md`）。
+> Claude Code 原生优先读 `CLAUDE.md`，故此处用 `@` import 引入 `AGENTS.md`，确保任何 claude 会话进入本仓库即自动加载铁律。
 
 @AGENTS.md
 

@@ -33,7 +33,7 @@ RESERVED_NAMES = {"legacy", "_trash", "", ".", ".."}
 
 
 def list_workspaces() -> List[str]:
-    """Return supported novel workspaces without exposing legacy drama data.
+    """Return supported novel workspaces without exposing other workspace types.
 
     Iter 026 code-review #6: a bare ``startswith('.')`` filter let
     tooling dirs like ``__pycache__`` / ``.pytest_cache`` show up as
@@ -136,6 +136,10 @@ def import_current(to_name: str, dry_run: bool = False) -> Dict[str, Any]:
     source_identity = paths.probe_workspace_identity(ROOT)
     if source_identity is None:
         raise ValueError("legacy workspace is missing or unsafe")
+    from .web import workspace_meta as _meta
+
+    if not _meta.root_is_supported(ROOT):
+        raise ValueError("legacy workspace is not available on this branch")
     target_identity = paths.probe_workspace_identity(target)
     try:
         target.lstat()
@@ -145,8 +149,6 @@ def import_current(to_name: str, dry_run: bool = False) -> Dict[str, Any]:
     if target_entry_exists and target_identity is None:
         raise ValueError(f"workspace '{to_name}' is missing or unsafe")
     if target_identity is not None:
-        from .web import workspace_meta as _meta
-
         metadata = _meta.read(to_name)
         if (
             metadata.get("type") not in _meta.SUPPORTED_TYPES
@@ -178,7 +180,7 @@ def import_current(to_name: str, dry_run: bool = False) -> Dict[str, Any]:
     if dry_run:
         return {"to": to_name, "dry_run": True, "operations": operations}
 
-    if not paths.workspace_identity_matches(source_identity):
+    if not paths.workspace_identity_matches(source_identity) or not _meta.root_is_supported(ROOT):
         raise ValueError("legacy workspace changed during import planning")
     if target_identity is not None and not paths.workspace_identity_matches(target_identity):
         raise ValueError(f"workspace '{to_name}' changed during import planning")
@@ -236,7 +238,9 @@ def show_workspace(name: str | None = None) -> Dict[str, Any]:
         "exists": False,
     }
     identity = paths.probe_workspace_identity(root)
-    if identity is None:
+    from .web import workspace_meta
+
+    if identity is None or not workspace_meta.root_is_supported(root):
         return summary
     summary["exists"] = True
 

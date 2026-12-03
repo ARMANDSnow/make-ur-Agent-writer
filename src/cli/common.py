@@ -44,18 +44,10 @@ def validate_run_params(raw: dict, *, fields: tuple) -> None:
 def require_supported_workspace(name: str | None) -> None:
     """Reject direct CLI access to recognized but unsupported workspaces."""
 
-    if not name:
-        return
     from src import paths
     from src.web import workspace_meta
 
-    if paths.probe_workspace_identity(name) is None:
-        print("error: workspace is not available on this branch", file=sys.stderr)
-        raise SystemExit(2)
-    metadata = workspace_meta.read(name)
-    if (
-        metadata.get("type") not in workspace_meta.SUPPORTED_TYPES
-        or metadata.get("_metadata_status") == "invalid"
-    ):
+    identity = paths.probe_workspace_identity(name or paths.workspace_root(""))
+    if identity is None or not workspace_meta.root_is_supported(identity.root):
         print("error: workspace is not available on this branch", file=sys.stderr)
         raise SystemExit(2)

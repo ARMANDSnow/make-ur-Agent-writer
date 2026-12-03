@@ -81,8 +81,6 @@ ALLOWED_CLOSURE_FILES = {
     "docs/product/GETTING_STARTED.md",
     "docs/product/NOVEL_WEB_UIUX_REDESIGN_SPEC.md",
     "docs/product/PRODUCT_SPEC.md",
-    "docs/product/short_drama_creation_standard.md",
-    "docs/product/short_drama_module.md",
 }
 
 

@@ -956,13 +956,11 @@ small{ font-size: var(--fs-xs); color: var(--ink-3); }
 
 .lp-process strong { font: 600 var(--fs-xl) var(--font-serif); }
 .lp-process p { margin: var(--space-2) 0 0; color: var(--ink-2); }
-.lp-availability { text-align: end; }
 @media (max-width: 680px) {
   .lp-hero { grid-template-columns: 1fr; }
   .lp-jacket { display: none; }
   .lp-process ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .lp-process li { padding-inline: var(--space-1); }
-  .lp-availability { text-align: start; }
 }
 
 @media (max-width: 768px) {

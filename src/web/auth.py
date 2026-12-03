@@ -5,12 +5,11 @@ a no-op, so local single-user runs and the existing test-suite are unaffected.
 When it IS set, every ``/api/*`` request must carry
 ``Authorization: Bearer <token>``. Non-API paths (the landing page,
 ``/w/<book>/...`` deep links, static assets) stay open so a browser can follow
-a chat deep-link without a header — matching how the Aeloon plugin / MCP server
-hand links to the user.
+a workbench link returned by a programmatic client.
 
 **Caveat (by design):** the dashboard's *own* browser JS calls ``/api/*``
 without a bearer header, so setting ``NOVEL_API_TOKEN`` will 401 the WebUI
-itself. The token is meant for *programmatic* clients (the Aeloon plugin / MCP
+itself. The token is meant for *programmatic* clients (including the MCP
 server) — for local single-user use leave it unset; only set it when exposing
 the API to external clients and you don't need the in-browser dashboard.
 

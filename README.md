@@ -8,7 +8,6 @@
 
 中文 · [English](README_EN.md)
 
-> iter167 起，`main` 是小说专用主线。完整短剧实现固定保存在 `codex/short-drama`；main 只保留不可点击的入口外观，不创建、枚举、迁移或删除旧短剧 workspace。
 
 原作语料与运行产物不进仓库：`小说txt/`、`workspaces/*/小说txt/`、`data/`、`outputs/`、`logs/` 均已忽略。仓库只保存引擎、配置、测试和文档。
 
@@ -18,7 +17,7 @@
 - 质量守门：当前 plan/run-context 指纹、5+1 reviewer、确定性 lint、预算/超时、文风漂移与受控重写。
 - 长跑恢复：`write-book`、`drive-book`、supervisor、heartbeat/watchdog、workspace 写锁和断点续跑。
 - 本地 Web：四阶段工作台、设定/大纲/细纲/正文编辑、任务恢复、搜索、版本比较和创作数据。
-- 安全隔离：HTTP mutation/intent、provider 异常和日志读取默认 fail closed；旧 `type=drama` metadata 只用于识别并拒绝。
+- 安全隔离：工作区类型、写操作意图、模型异常和日志读取均有边界检查。
 
 当前验收基线、真实验证边界和下一步统一见 [`docs/AGENT_HANDOFF.md`](docs/AGENT_HANDOFF.md)。
 
@@ -66,7 +65,7 @@ python3 main.py web              # 127.0.0.1:8765
 python3 main.py web --port 9999
 ```
 
-Web 只管理小说 workspace。首页与作品列表中的短剧按钮为原生禁用控件，显示“短剧模块暂未开放”，不含链接或点击处理器。旧短剧 workspace 会隐藏，直接访问返回 404。
+在首页选择创建小说或打开书架。作品列表显示原创和导入续写，其他类型的作品不可访问。
 
 ## CLI 速查
 
@@ -86,7 +85,7 @@ Web 只管理小说 workspace。首页与作品列表中的短剧按钮为原生
 | `web --port 8765` | 本地 Web 工作台 |
 | `preflight` / `status` / `estimate-cost` | 守门、状态与成本 |
 
-`drama-project-archive` 和所有短剧 Web/API/job/media 接口不属于 main。完整参数以 `python3 main.py <command> --help` 为准。
+完整参数见 `python3 main.py <command> --help`。
 
 ## 流水线 SOP（实时状态）
 
@@ -148,7 +147,7 @@ docs/iterations/           逐轮审计记录
 | 每轮计划、验收、审查 | [`docs/iterations/README.md`](docs/iterations/README.md) |
 | 上手操作 | [`docs/product/GETTING_STARTED.md`](docs/product/GETTING_STARTED.md) |
 | 小说 Web UI/UX 规范 | [`docs/product/NOVEL_WEB_UIUX_REDESIGN_SPEC.md`](docs/product/NOVEL_WEB_UIUX_REDESIGN_SPEC.md) |
-| 短剧分支迁移说明 | [`docs/product/short_drama_module.md`](docs/product/short_drama_module.md) |
+| 通用 MCP 与 HTTP 客户端 | [集成使用说明](integrations/README.md) |
 
 ## 声明与技术栈
 

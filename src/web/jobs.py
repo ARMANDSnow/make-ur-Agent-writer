@@ -2698,10 +2698,10 @@ def start_job(workspace: str, step: str, params: Optional[Dict[str, Any]] = None
     from .workspace_meta import read as _meta_read
 
     meta = _meta_read(workspace)
-    if meta.get("_metadata_status") == "invalid":
-        raise RuntimeError("workspace_metadata_invalid")
     if meta.get("type") != "novel":
         raise RuntimeError(f"workspace_not_found:{workspace}")
+    if meta.get("_metadata_status") == "invalid":
+        raise RuntimeError("workspace_metadata_invalid")
     mode = str(meta.get("creation_mode") or "continuation")
     requires_start = mode != "greenfield"
     with use_workspace(workspace):

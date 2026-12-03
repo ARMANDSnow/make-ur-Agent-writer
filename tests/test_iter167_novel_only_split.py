@@ -42,12 +42,12 @@ class NovelOnlySplitTests(unittest.TestCase):
         )
         return root
 
-    def test_short_drama_entries_are_native_disabled_controls(self) -> None:
+    def test_novel_navigation_has_no_retired_entry(self) -> None:
         pages = (templates.render_landing(), templates.render_index([]))
         for html in pages:
-            self.assertIn("短剧模块暂未开放", html)
-            self.assertIn("disabled", html)
-            self.assertIn('aria-disabled="true"', html)
+            self.assertNotIn("短剧", html)
+            self.assertIn("创建小说作品", html)
+            self.assertIn('href="/wizard', html)
             self.assertNotIn("?type=drama", html)
         self.assertNotIn("?type=drama", static.JS_DASHBOARD)
         self.assertNotIn("?type=drama", static.JS_WIZARD)
@@ -74,10 +74,19 @@ class NovelOnlySplitTests(unittest.TestCase):
         self.assertEqual(help_result.returncode, 0, help_result.stderr)
         self.assertNotIn("drama-project-archive", help_result.stdout)
 
-    def test_legacy_type_is_recognized_but_hidden_and_fail_closed(self) -> None:
+    def test_overview_rechecks_type_after_workspace_listing(self) -> None:
+        self._legacy_drama_workspace()
+        with mock.patch.object(routes, "list_workspaces", return_value=["legacy_show"]), \
+             mock.patch.object(routes, "_workspace_updated_at") as updated:
+            status, _, body = routes.api_workspaces_overview()
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body)["workspaces"], [])
+        updated.assert_not_called()
+
+    def test_legacy_type_is_hidden_and_fail_closed(self) -> None:
         root = self._legacy_drama_workspace()
         before = (root / "data" / "workspace.json").read_bytes()
-        self.assertEqual(workspace_meta.read("legacy_show")["type"], "drama")
+        self.assertEqual(workspace_meta.read("legacy_show")["type"], "unknown")
         self.assertNotIn("legacy_show", list_workspaces())
         status, _ct, body = routes.dispatch("GET", "/api/workspaces")
         self.assertEqual(status, 200)
@@ -168,6 +177,21 @@ class NovelOnlySplitTests(unittest.TestCase):
         self.assertTrue(source_marker.is_file())
         self.assertEqual((target / "data" / "workspace.json").read_bytes(), before)
 
+    def test_retired_source_blocks_legacy_cli_show_and_import(self) -> None:
+        source = self._legacy_drama_workspace("source")
+        with mock.patch.object(cli_workspace, "ROOT", source), \
+             mock.patch.object(paths, "ROOT", source), \
+             mock.patch.object(paths, "workspace_name", return_value=None), \
+             mock.patch.object(cli_workspace.shutil, "move") as move:
+            with self.assertRaises(SystemExit):
+                main._require_supported_workspace(None)
+            self.assertFalse(cli_workspace.show_workspace()["exists"])
+            for dry_run in (True, False):
+                with self.assertRaisesRegex(ValueError, "not available"):
+                    cli_workspace.import_current("destination", dry_run=dry_run)
+        move.assert_not_called()
+        self.assertFalse((paths.WORKSPACE_DIR / "destination").exists())
+
     def test_invalid_metadata_is_not_listed_or_cli_accessible(self) -> None:
         root = paths.WORKSPACE_DIR / "unknown"
         (root / "data").mkdir(parents=True)
@@ -180,10 +204,8 @@ class NovelOnlySplitTests(unittest.TestCase):
     def test_boundary_checker_detects_generic_removed_surfaces(self) -> None:
         for token in ("character-ref", "shot-video", "storyboard", "hook_designer"):
             self.assertTrue(boundary.scan_text("src/web/static.py", token), token)
-        self.assertEqual(
-            boundary.scan_text("src/web/workspace_meta.py", 'KNOWN_TYPES = {"novel", "drama"}'),
-            [],
-        )
+        self.assertTrue(boundary.scan_text("src/web/workspace_meta.py", 'KNOWN_TYPES = {"novel", "drama"}'))
+        self.assertTrue(boundary.scan_text("integrations/adapter.py", "import aeloon"))
 
     def test_main_creates_only_novels(self) -> None:
         with self.assertRaises(ValueError):
@@ -192,6 +214,11 @@ class NovelOnlySplitTests(unittest.TestCase):
         created = init_workspace("novel_one", creation_mode="greenfield")
         self.assertEqual(created["type"], "novel")
         self.assertEqual(list_workspaces(), ["novel_one"])
+
+    def test_invalid_named_cli_workspace_keeps_usage_error(self) -> None:
+        with self.assertRaises(SystemExit) as raised:
+            main._require_supported_workspace("bad/name")
+        self.assertEqual(raised.exception.code, 2)
 
     def test_direct_cli_access_to_legacy_type_fails_closed(self) -> None:
         self._legacy_drama_workspace()

@@ -4,7 +4,6 @@ A local multi-agent pipeline for original fiction and novel continuation. It sep
 
 [中文](README.md) · English
 
-> Since iteration 167, `main` is novel-only. The complete pre-split short-drama implementation is preserved on `codex/short-drama`. Main keeps only disabled UI entry cards and never creates, lists, migrates, or deletes legacy drama workspaces.
 
 ## Highlights
 
@@ -12,7 +11,7 @@ A local multi-agent pipeline for original fiction and novel continuation. It sep
 - Debate, chapter planning, drafting, 5+1 review, deterministic linting, and controlled retries.
 - Long-running recovery with workspace locks, supervisor, heartbeat, watchdog, and budgets.
 - Local Web workbench for setup, outlines, chapter plans, drafts, jobs, search, versions, and metrics.
-- Fail-closed isolation for legacy `type=drama`, invalid metadata, and unsafe workspace paths.
+- Workspace isolation for unsupported types, invalid metadata, and unsafe paths.
 
 ## Quick start
 
@@ -31,7 +30,7 @@ python3 main.py web
 python3 main.py web --port 9999
 ```
 
-The Web UI manages novel workspaces only. Short-drama cards are native disabled controls with no link or click handler. Direct access to legacy drama workspaces fails closed with 404.
+Create a novel from the home page or open an existing work from the library. Other workspace types are hidden.
 
 ## Novel pipeline
 
@@ -47,7 +46,7 @@ The Web UI manages novel workspaces only. Short-drama cards are native disabled 
 
 ## Current baseline
 
-Iteration 167 preserved the full baseline on `codex/short-drama` and made main novel-only. Canonical evidence on implementation `bd1be59`: schema v3, profile `canonical-novel-mock-offline`, 1849 tests, 15 steps, 78 seconds, `mock-functional`, tracked scope clean. This does not validate real providers, long-form quality, or an SLA.
+See the [project status and acceptance record](README.md) for the current novel workflow baseline.
 
 See [`docs/AGENT_HANDOFF.md`](docs/AGENT_HANDOFF.md) for current state, [`docs/PROJECT_HISTORY.md`](docs/PROJECT_HISTORY.md) for historical decisions, and [`docs/product/GETTING_STARTED.md`](docs/product/GETTING_STARTED.md) for usage.
 

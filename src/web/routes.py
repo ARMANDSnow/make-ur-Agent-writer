@@ -527,7 +527,8 @@ def api_workspaces_overview() -> Tuple[int, str, bytes]:
         if cached and cached[0] > now:
             return _json(200, cached[1])
 
-    payload = {"workspaces": [_workspace_overview(name) for name in names]}
+    overviews = (_workspace_overview(name) for name in names)
+    payload = {"workspaces": [row for row in overviews if row["exists"]]}
     with _OVERVIEW_CACHE_LOCK:
         _OVERVIEW_CACHE.clear()
         _OVERVIEW_CACHE[key] = (now + _OVERVIEW_CACHE_TTL_SECONDS, payload)
@@ -628,7 +629,7 @@ def _overview_cache_key(names: List[str]) -> Tuple[Any, ...]:
         # The selector may have observed a safe workspace immediately before
         # this call.  Re-probe before any stat so a symlink/replacement cannot
         # turn the cache key itself into an external-path metadata reader.
-        if paths.probe_workspace_identity(name) is None:
+        if _public_workspace_type(name) != "novel":
             stamps.append((name, "unsafe"))
             continue
         ws = root / name
@@ -775,8 +776,6 @@ def _workspace_updated_at(root: Path) -> str:
 
 def _public_workspace_type(name: str) -> str:
     """Distinguish valid legacy novels from corrupt or unknown metadata."""
-    from .workspace_meta import VALID_TYPES
-
     identity = paths.probe_workspace_identity(name)
     if identity is None:
         return "unknown"
@@ -809,11 +808,10 @@ def _public_workspace_type(name: str) -> str:
     if (
         not paths.workspace_identity_matches(identity)
         or not isinstance(payload, dict)
-        or not isinstance(payload.get("type"), str)
-        or payload["type"] not in VALID_TYPES
+        or payload.get("type") != "novel"
     ):
         return "unknown"
-    return str(payload["type"])
+    return "novel"
 
 
 def _novel_workspace_error(name: str) -> Optional[Tuple[int, str, bytes]]:
@@ -880,7 +878,7 @@ def _workspace_overview(name: str) -> Dict[str, Any]:
     if not paths.workspace_identity_matches(identity):
         return _unavailable_workspace_overview(name)
     public_type = _public_workspace_type(name)
-    if not paths.workspace_identity_matches(identity):
+    if public_type != "novel" or not paths.workspace_identity_matches(identity):
         return _unavailable_workspace_overview(name)
     updated_at = _workspace_updated_at(root)
     if not paths.workspace_identity_matches(identity):
@@ -900,14 +898,6 @@ def _workspace_overview(name: str) -> Dict[str, Any]:
         "readiness": {"status": "blocked", "blockers": ["workspace_missing"], "warnings": [], "recommended_commands": []},
         "recent_job": None,
     }
-    if public_type == "unknown":
-        overview["readiness"] = {
-            "status": "unknown",
-            "blockers": [],
-            "warnings": [],
-            "recommended_commands": [],
-        }
-        return overview if paths.workspace_identity_matches(identity) else _unavailable_workspace_overview(name)
     with use_workspace(name):
         try:
             creation_mode, requires_start_point = _novel_creation_policy(name)
@@ -2796,6 +2786,8 @@ def api_run_step(name: str, body: bytes) -> Tuple[int, str, bytes]:
     if params_error:
         return _json(400, {"error": params_error})
     workspace_meta = _meta_read(name)
+    if workspace_meta.get("type") != "novel":
+        return _json(404, {"error": f"workspace not found: {name}"})
     if workspace_meta.get("_metadata_status") == "invalid":
         if paths.probe_workspace_identity(name) is None:
             return _json(404, {"error": f"workspace not found: {name}"})
@@ -2803,8 +2795,6 @@ def api_run_step(name: str, body: bytes) -> Tuple[int, str, bytes]:
             "error": "作品类型或创作模式元数据损坏，请先修复 workspace.json；当前没有启动任务。",
             "code": "workspace_metadata_invalid",
         })
-    if workspace_meta.get("type") != "novel":
-        return _json(404, {"error": f"workspace not found: {name}"})
     creation_mode = workspace_meta["creation_mode"]
     requires_start_point = creation_mode != "greenfield"
     with use_workspace(name):

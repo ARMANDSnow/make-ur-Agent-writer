@@ -10,8 +10,7 @@ Run::
     NOVEL_BASE_URL=http://127.0.0.1:8765 \
         python -m integrations.mcp_server.server
 
-Then register it in Aeloon's ``~/.aeloon/config.json`` ``mcpServers`` (type
-``stdio``) or any MCP host's config (Claude Code ``.mcp.json``). The continuer
+Register the command as a stdio server in your MCP client. The continuer
 WebUI (``python3 main.py web``) must be running for tools to do anything.
 """
 

@@ -4,7 +4,7 @@
 
 ## 项目与边界
 
-Dragon Raja AI Continuer 的 `main` 是一个基于 LLM 多 agent 协作的小说原创与续写研究项目，目标是支持任意小说，而非只服务当前验证书目。iter167 前的完整小说+短剧基线固定保存在 `codex/short-drama`；main 只保留禁用入口与 legacy 类型隔离哨兵，不提供短剧运行能力。
+Dragon Raja AI Continuer 是面向任意小说的原创与续写研究项目。当前产品提供 CLI、本地 Web 工作台及通用 MCP 工具。
 
 - **禁止修改 `小说txt/` 原文**。原文及其衍生数据只用于本地处理，不进入仓库。
 - 默认 `OPENAI_MODEL=mock`，无 key、无计费模型请求即可完成工程验证；mock 会在 LiteLLM 首次导入前强制使用内置 cost map 并跳过代理探测，保持严格离线。真实模型仍按既有 provider/代理配置运行。
@@ -42,7 +42,7 @@ Dragon Raja AI Continuer 的 `main` 是一个基于 LLM 多 agent 协作的小�
 7. **SOP 实时性**：收官同步 README 的项目状态、9 阶段 SOP 和真实日期；handoff 保留当前值及经筛选的阶段级工作记忆，不复制逐轮完整验收日志。
 8. **收官审查**：优先使用内置代码/安全审查能力，并完成至少两个只读 subagent 视角。记录范围、结论、主线程复核和未修风险。
 9. **审查边界**：subagent 不得改文件、跑真模型、触碰 `.env`、`data/`、`outputs/`、`logs/` 或 `小说txt/`。
-10. **分支边界**：短剧开发、媒体 provider、归档和旧短剧 workspace 访问只在 `codex/short-drama` 上进行；main 不迁移、修改或删除这些数据。
+10. **作品边界**：只创建、枚举和操作小说作品。遇到显式非小说类型时仅检查元数据，保留其原有目录和内容。
 
 ## 标准验证
 
@@ -79,7 +79,7 @@ workspaces/<name>/       每书本地隔离目录，内容不提交
 data/ outputs/ logs/     legacy/mock 与本地产物，均 gitignored
 ```
 
-涉及 Aeloon 时读 `docs/AELOON_INTEGRATION.md`；涉及产品使用读 `docs/product/GETTING_STARTED.md`。涉及短剧历史时，main 内产品文档只提供迁移提示；切换到 `codex/short-drama` 后再读该分支完整协议。
+涉及产品使用读 `docs/product/GETTING_STARTED.md`；涉及通用 MCP 或 HTTP 客户端读 `integrations/README.md`。
 
 ## 排障顺序
 

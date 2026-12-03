@@ -1,8 +1,6 @@
 """Markdown rendering for chat replies (iter 049).
 
-Pure functions: no client, no I/O. Aeloon's WebUI renders these as GFM
-Markdown; the trailing deep-link is a clickable ``http://`` link that opens
-the four-stage workbench in a new tab.
+The trailing link opens the four-stage workbench for the selected novel.
 """
 
 from __future__ import annotations

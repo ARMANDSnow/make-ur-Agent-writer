@@ -2,7 +2,7 @@
 
 Schema v2:
 
-``{"type": "novel" | "drama", "created_at": "<ISO 8601>" | null,
+``{"type": "novel", "created_at": "<ISO 8601>" | null,
 "schema_version": 2, "creation_mode": "greenfield" | "continuation"}``
 
 ``creation_mode`` is present only for novel workspaces.  It records how the
@@ -30,11 +30,7 @@ from typing import Any, Dict, Optional
 from .. import paths
 
 
-# ``drama`` remains known only so legacy workspaces fail closed instead of
-# being reinterpreted as novels.  This branch creates and mutates novels only.
-KNOWN_TYPES = frozenset({"novel", "drama"})
 SUPPORTED_TYPES = frozenset({"novel"})
-VALID_TYPES = KNOWN_TYPES
 VALID_CREATION_MODES = frozenset({"greenfield", "continuation"})
 SCHEMA_VERSION = 2
 _MAX_META_BYTES = 64 * 1024
@@ -82,12 +78,12 @@ def _infer_legacy_creation_mode(name: str) -> str:
     return "greenfield" if seed and upload_absent else "continuation"
 
 
-def _legacy_default(name: str) -> Dict[str, Any]:
+def _legacy_default(name: str | None) -> Dict[str, Any]:
     return {
         "type": "novel",
         "created_at": None,
         "schema_version": 0,
-        "creation_mode": _infer_legacy_creation_mode(name),
+        "creation_mode": _infer_legacy_creation_mode(name) if name else "continuation",
         "_metadata_status": "legacy",
     }
 
@@ -106,13 +102,13 @@ def workspace_meta_path(name: str) -> Path:
     return paths.WORKSPACE_DIR / name / "data" / "workspace.json"
 
 
-def _open_meta_nofollow(name: str) -> Optional[int]:
+def _open_meta_nofollow(parent: Path, name: str) -> Optional[int]:
     """Open metadata through verified directory fds; ``None`` means absent."""
 
     if not name or Path(name).name != name or name in {".", ".."}:
         raise OSError("invalid workspace name")
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    root_fd = os.open(paths.WORKSPACE_DIR, directory_flags)
+    root_fd = os.open(parent, directory_flags)
     workspace_fd: Optional[int] = None
     data_fd: Optional[int] = None
     try:
@@ -124,7 +120,7 @@ def _open_meta_nofollow(name: str) -> Optional[int]:
         try:
             return os.open(
                 "workspace.json",
-                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK,
                 dir_fd=data_fd,
             )
         except FileNotFoundError:
@@ -140,13 +136,23 @@ def _open_meta_nofollow(name: str) -> Optional[int]:
 def read(name: str) -> Dict[str, Any]:
     """Return workspace metadata, never raising for missing/bad metadata."""
 
+    return _read_at(paths.WORKSPACE_DIR, name, legacy_name=name)
+
+
+def root_is_supported(root: Path) -> bool:
+    """Check a legacy or explicit root before inspecting any book contents."""
+    metadata = _read_at(root.parent, root.name, legacy_name=None)
+    return metadata["type"] in SUPPORTED_TYPES and metadata["_metadata_status"] != "invalid"
+
+
+def _read_at(parent: Path, name: str, *, legacy_name: str | None) -> Dict[str, Any]:
     try:
-        fd = _open_meta_nofollow(name)
+        fd = _open_meta_nofollow(parent, name)
     except OSError:
         sys.stderr.write("[workspace_meta] event=metadata_open_failed action=fail_closed\n")
         return _conservative_default()
     if fd is None:
-        return _legacy_default(name)
+        return _legacy_default(legacy_name)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_size > _MAX_META_BYTES:
@@ -155,7 +161,7 @@ def read(name: str) -> Dict[str, Any]:
         if len(raw) > _MAX_META_BYTES:
             return _conservative_default()
         data = json.loads(raw.decode("utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         sys.stderr.write("[workspace_meta] event=metadata_decode_failed action=fail_closed\n")
         return _conservative_default()
     finally:
@@ -163,29 +169,27 @@ def read(name: str) -> Dict[str, Any]:
     if not isinstance(data, dict):
         return _conservative_default()
     workspace_type = data.get("type")
-    type_valid = isinstance(workspace_type, str) and workspace_type in VALID_TYPES
-    if not type_valid:
-        workspace_type = "novel"
     try:
         schema_version = int(data.get("schema_version") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         schema_version = 0
+    if workspace_type != "novel":
+        # Explicit non-novel metadata never qualifies for legacy inference.
+        return {"type": "unknown", "schema_version": schema_version, "_metadata_status": "invalid"}
     result = {
-        "type": workspace_type,
+        "type": "novel",
         "created_at": data.get("created_at"),
         "schema_version": schema_version,
-        "_metadata_status": "valid" if type_valid else "invalid",
+        "_metadata_status": "valid",
     }
-    if workspace_type == "novel":
-        creation_mode = data.get("creation_mode")
-        if schema_version < SCHEMA_VERSION:
-            creation_mode = _infer_legacy_creation_mode(name)
-            if type_valid:
-                result["_metadata_status"] = "legacy"
-        elif not isinstance(creation_mode, str) or creation_mode not in VALID_CREATION_MODES:
-            creation_mode = "continuation"
-            result["_metadata_status"] = "invalid"
-        result["creation_mode"] = creation_mode
+    creation_mode = data.get("creation_mode")
+    if schema_version < SCHEMA_VERSION:
+        creation_mode = _infer_legacy_creation_mode(legacy_name) if legacy_name else "continuation"
+        result["_metadata_status"] = "legacy"
+    elif not isinstance(creation_mode, str) or creation_mode not in VALID_CREATION_MODES:
+        creation_mode = "continuation"
+        result["_metadata_status"] = "invalid"
+    result["creation_mode"] = creation_mode
     return result
 
 

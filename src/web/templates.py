@@ -292,7 +292,6 @@ def render_index(workspaces: Iterable[str]) -> str:
         '</div>'
         '<div class="cluster public-toolbar-actions">'
         '<a class="btn btn-primary" href="/wizard?type=novel">创建小说作品</a>'
-        '<button type="button" class="btn btn-secondary" disabled aria-disabled="true">短剧模块暂未开放</button>'
         '</div>'
         '</section>'
         '<section class="section">'
@@ -1319,9 +1318,6 @@ def render_landing() -> str:
         '<li><strong>生成细纲</strong><p>安排每一章的情节。</p></li>'
         '<li><strong>撰写正文</strong><p>生成草稿，检查并修订。</p></li></ol>'
         '</section>'
-        '<aside class="lp-availability" aria-label="其他模块">'
-        '<button type="button" class="btn btn-secondary" disabled aria-disabled="true">短剧模块暂未开放</button>'
-        '</aside>'
         '</div>'
     )
     return _render_shell(

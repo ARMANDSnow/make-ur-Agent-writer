@@ -731,8 +731,6 @@ class AgentHarnessCheckerTests(unittest.TestCase):
             "docs/product/GETTING_STARTED.md",
             "docs/product/NOVEL_WEB_UIUX_REDESIGN_SPEC.md",
             "docs/product/PRODUCT_SPEC.md",
-            "docs/product/short_drama_creation_standard.md",
-            "docs/product/short_drama_module.md",
         )
         for relative in allowed:
             path = self.root / relative

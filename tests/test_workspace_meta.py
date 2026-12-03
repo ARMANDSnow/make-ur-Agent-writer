@@ -45,12 +45,16 @@ class WorkspaceMetaTests(unittest.TestCase):
         self.assertEqual(meta["type"], "novel")
         self.assertEqual(meta["schema_version"], 0)
 
-    def test_unknown_workspace_type_is_treated_as_novel(self) -> None:
+    def test_unknown_type_never_probes_legacy_novel_files(self) -> None:
         path = paths.WORKSPACE_DIR / "unknown" / "data" / "workspace.json"
         path.parent.mkdir(parents=True)
         path.write_text('{"type":"unknown","schema_version":1}', encoding="utf-8")
-        meta = workspace_meta.read("unknown")
-        self.assertEqual(meta["type"], "novel")
+        from unittest.mock import patch
+        with patch.object(workspace_meta, "_infer_legacy_creation_mode") as infer:
+            meta = workspace_meta.read("unknown")
+        infer.assert_not_called()
+        self.assertEqual(meta["type"], "unknown")
+        self.assertEqual(meta["_metadata_status"], "invalid")
         self.assertEqual(meta["schema_version"], 1)
 
 
