@@ -28,7 +28,7 @@
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**：iter172 implementation `57c7f40`，schema v3 / `canonical-novel-mock-offline`，1999 tests / 15 steps / 85 秒，run `d7d30d64415d4cd7aa76b3fcad26af80`，`tracked_scope_clean=true`。
+- **最近离线标准验收（`mock-functional`）**：2026-12-03 记忆体系与 harness 门禁维护基线 `3e6e021`（在干净基线 `b4e8ec1` 验收），schema v3 / `canonical-novel-mock-offline`，2002 tests / 15 steps / 91 秒，run `b5217ebf54f84836bdf374564b434c54`，`tracked_scope_clean=true`（最近功能迭代 iter172 基线为 `57c7f40`）。
 - **最近本地端到端（`local-e2e`）**：iter172 在合成工作区通过本机回环 HTTP 验证首页、书架、向导与两条 404，并通过 MCP 分发器调用书目列表（见 [iter172](iterations/iteration_172_retire_modules.md)）；iter171 已在本机验证原创与续写的准备/规划/写盘及书架搜索、编辑保存、侧栏与三视口响应。
 - **最近真实模型验证（`provider-validated`）**：iter170（`5882a33`）在全新工作区完成有界 3 章续写、严格外审、跨章记忆与取消/超时恢复，完成范围再次续写零模型调用（详录见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)）。10–20 章长跑、质量稳定性及服务级 SLA 仍未证明。
 
@@ -118,4 +118,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-iter172（2026-12-03）退役短剧入口与 Aeloon 专用插件，统一根目录 CLI、书架与导入源的小说工作区类型门禁，保留独立 Web、HTTP 客户端和通用 MCP。详录见 [iter172](iterations/iteration_172_retire_modules.md)。
+2026-12-03（在 iter172 收官后未另起迭代）：完成项目记忆体系瘦身与 harness 升级——将短剧专属历史与 4 份历史过程文档归档至 [`archive/`](archive/README.md)，默认必读三文件压至 ~31 KB，README 改为固定链接指向本文，本地 `.claude/skills/` 改为指向 `.agents/skills/` 的软链接，并在 `check_agent_harness.py` 增加 40 KB 体积硬上限、README 摘要拦截与软链门禁。最近功能迭代仍为 [iter172](iterations/iteration_172_retire_modules.md)。
