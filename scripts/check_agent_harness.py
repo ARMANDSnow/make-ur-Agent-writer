@@ -31,7 +31,23 @@ HANDOFF_ITER_RE = re.compile(r"\|\s*更新时间\s*\|\s*iter\s+(\d{3})\b")
 HANDOFF_COMMIT_RE = re.compile(
     r"\|\s*Accepted implementation commit\s*\|\s*`?([0-9a-f]{40})`?\s*\|"
 )
-README_ITER_RE = re.compile(r"最近一次更新：\*\*iter\s+(\d{3})\*\*")
+README_HANDOFF_LINK_RE = re.compile(
+    r"\[[^\]]+\]\(\s*(?:\./)?docs/AGENT_HANDOFF\.md\s*\)"
+)
+README_STALE_ITER_HEADER_RE = re.compile(r"最近一次更新：\*\*iter\s+\d{3}\*\*")
+README_ACCEPTANCE_SUMMARY_RE = re.compile(
+    r"\b\d+\s+tests\s*/\s*\d+\s+steps(?:\s*/\s*\d+\s*(?:秒|s|sec))?\b",
+    re.IGNORECASE,
+)
+INDEX_STALE_ACCEPTED_RE = re.compile(r"当前\s*accepted\s*[:：]\s*\d{4}-\d{2}-\d{2}")
+DEFAULT_MEMORY_FILES = (
+    "AGENTS.md",
+    "docs/AGENT_HANDOFF.md",
+    "docs/PROJECT_HISTORY.md",
+)
+DEFAULT_MEMORY_TARGET_BYTES = 35 * 1024
+DEFAULT_MEMORY_MAX_BYTES = 40 * 1024
+CLAUDE_SKILL_NAMES = ("iter-start", "iter-finish")
 ACCEPTANCE_ID_RE = re.compile(r"\bA\d{3}-\d{2}\b")
 STRUCTURED_CONTEXT_FROM_ITER = 112
 STRUCTURED_CONTEXT_BLOCKS = {
@@ -584,6 +600,87 @@ def _check_accepted_baseline(
         )
 
 
+def _check_default_memory_budget(root: Path, errors: list[str]) -> int:
+    total = 0
+    breakdown: list[str] = []
+    for rel in DEFAULT_MEMORY_FILES:
+        path = root / rel
+        if path.is_symlink():
+            errors.append(f"default memory file must not be a symlink: {rel}")
+            continue
+        try:
+            raw = path.read_bytes()
+        except OSError as exc:
+            errors.append(f"cannot read default memory file {rel}: {exc}")
+            continue
+        size = len(raw)
+        total += size
+        breakdown.append(f"{rel}={size}B")
+    if total > DEFAULT_MEMORY_MAX_BYTES:
+        errors.append(
+            f"default memory files exceed {DEFAULT_MEMORY_MAX_BYTES} bytes hard limit "
+            f"(found {total} bytes: {', '.join(breakdown)})"
+        )
+    return total
+
+
+def _check_claude_skills(root: Path, errors: list[str]) -> None:
+    claude_skills = root / ".claude/skills"
+    canonical_skills = (root / ".agents/skills").resolve()
+    if not claude_skills.exists() and not claude_skills.is_symlink():
+        return
+    if claude_skills.is_symlink():
+        if not claude_skills.exists():
+            errors.append(".claude/skills is a broken symlink")
+            return
+        if claude_skills.resolve() != canonical_skills:
+            errors.append(".claude/skills symlink must point to .agents/skills")
+        return
+    if not claude_skills.is_dir():
+        errors.append(".claude/skills must be a directory or symlink to .agents/skills")
+        return
+
+    for name in CLAUDE_SKILL_NAMES:
+        entry = claude_skills / name
+        expected = (canonical_skills / name).resolve()
+        if not entry.exists() and not entry.is_symlink():
+            continue
+        if not entry.is_symlink():
+            errors.append(
+                f".claude/skills/{name} must be a symlink to .agents/skills/{name}, "
+                "not an independent copy"
+            )
+            continue
+        if not entry.exists():
+            errors.append(f".claude/skills/{name} is a broken symlink")
+            continue
+        if entry.resolve() != expected:
+            errors.append(
+                f".claude/skills/{name} symlink must point to .agents/skills/{name}"
+            )
+
+
+def _check_readme(readme_text: str, errors: list[str]) -> None:
+    if not README_HANDOFF_LINK_RE.search(readme_text):
+        errors.append(
+            "README.md must contain a stable link to docs/AGENT_HANDOFF.md"
+        )
+    if README_STALE_ITER_HEADER_RE.search(readme_text):
+        errors.append(
+            "README.md must not hardcode per-iteration header '最近一次更新：**iter NNN**'; "
+            "link to docs/AGENT_HANDOFF.md instead"
+        )
+    match = README_ACCEPTANCE_SUMMARY_RE.search(readme_text)
+    if match:
+        errors.append(
+            "README.md must not duplicate per-iteration acceptance summary "
+            f"({match.group(0)!r}); keep acceptance evidence in docs/AGENT_HANDOFF.md"
+        )
+    quick_start = _section(readme_text, "快速开始")
+    if quick_start and "unittest discover -s tests" in quick_start:
+        errors.append("README quick start duplicates the unittest run inside verify.sh")
+
+
 def _check_skills(root: Path, errors: list[str]) -> None:
     skills = {
         "iter-start": root / ".agents/skills/iter-start/SKILL.md",
@@ -675,12 +772,10 @@ def check_harness(root: Path) -> list[str]:
     accepted_commit = _single_match(
         HANDOFF_COMMIT_RE, handoff_text, "handoff accepted implementation commit", errors
     )
-    readme_iter = _single_match(
-        README_ITER_RE, readme_text, "README latest iteration", errors
-    )
-    if accepted and readme_iter and accepted != readme_iter:
+    if INDEX_STALE_ACCEPTED_RE.search(index_text):
         errors.append(
-            f"accepted iteration mismatch: handoff={accepted}, README={readme_iter}"
+            "docs/iterations/README.md must not hardcode a dated accepted iteration line; "
+            "link to docs/AGENT_HANDOFF.md instead"
         )
 
     active: str | None = None
@@ -762,11 +857,10 @@ def check_harness(root: Path) -> list[str]:
                     f"AGENTS.md standard validation duplicates verify.sh step: {duplicate}"
                 )
 
-    quick_start = _section(readme_text, "快速开始")
-    if quick_start and "unittest discover -s tests" in quick_start:
-        errors.append("README quick start duplicates the unittest run inside verify.sh")
-
+    _check_readme(readme_text, errors)
+    _check_default_memory_budget(root, errors)
     _check_skills(root, errors)
+    _check_claude_skills(root, errors)
     _check_accepted_baseline(root, accepted_target, accepted_commit, active, errors)
     return errors
 
@@ -794,9 +888,12 @@ def main() -> int:
     entries = list(INDEX_ENTRY_RE.finditer(index_text))
     latest_label = entries[-1].group("iteration") if entries else "unknown"
     active_label = latest_label if latest_label != accepted_label else "none"
+    default_bytes = sum(
+        (args.root / rel).stat().st_size for rel in DEFAULT_MEMORY_FILES
+    )
     print(
         f"agent harness OK (accepted iter {accepted_label}, active iter {active_label}, "
-        f"{count} index entries)"
+        f"{count} index entries, default memory {default_bytes}/{DEFAULT_MEMORY_MAX_BYTES} B)"
     )
     return 0
 

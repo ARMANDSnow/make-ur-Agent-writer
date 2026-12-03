@@ -1,11 +1,11 @@
 ---
 name: iter-finish
-description: 收尾一轮迭代（Dragon Raja AI Continuer 项目）。先做聚焦检查与多视角只读审查、修复 findings，最后只运行一次统一 verify 验收；回填 Acceptance Result，并就地同步 README、handoff 与 PROJECT_HISTORY。当用户说“收尾 iter NNN / 完成迭代 / iter-finish”时使用。
+description: 收尾一轮迭代（Dragon Raja AI Continuer 项目）。先做聚焦检查与多视角只读审查、修复 findings，最后只运行一次统一 verify 验收；回填 Acceptance Result 并就地更新 handoff（按需同步 README SOP 与 PROJECT_HISTORY）。当用户说“收尾 iter NNN / 完成迭代 / iter-finish”时使用。
 ---
 
 # iter-finish — 收尾一轮迭代
 
-本文件是项目 `iter-finish` workflow 的唯一真源，随仓库同步；不得在用户级 skill 目录维护项目专用副本。
+本文件是项目 `iter-finish` workflow 的唯一真源，随仓库同步；不得在用户级目录或 `.claude/skills/` 维护独立副本（本地 `.claude/skills/iter-finish` 如保留入口，必须为指向本目录的软链接）。
 只 commit、不 push；不跑真模型 smoke，不碰 `.env`、`data/`、`outputs/`、`logs/` 或 `小说txt/` 中的私有内容。
 
 ## 入参
@@ -46,8 +46,8 @@ findings 稳定且聚焦回归通过后、形成 implementation commit 前，必
 - `decision` 只能是 `` `none` `` 或 `` `promoted` ``。
 - `none` 必须配 `` `destination`: `none` `` 和非空 `reason`。
 - `promoted` 的 `destination` 使用逗号分隔的反引号路径，只能指向 Git tracked、非 symlink、已存在的 `AGENTS.md`、两项仓库 workflow skill、`docs/PROJECT_HISTORY.md` 或相关 `docs/product/*.md`，并写非空 `reason`。
-- 若晋升目标不是 docs-only 收官文件，必须在 implementation commit 前实际落地，使唯一 `verify.sh` 覆盖该规则；`PROJECT_HISTORY.md` 可按既有契约在 docs-only 收官提交更新。
-- README 与 handoff 的常规状态同步不属于经验晋升；不得新增 journal、sidecar、task 状态文件或自动写入长期文档。
+- 若晋升目标不是 docs-only 收官文件，必须在 implementation commit 前实际落地，使唯一 `verify.sh` 覆盖该规则；仅当 `destination` 明确选中 `docs/PROJECT_HISTORY.md`（或确有阶段里程碑折叠）时，才在 docs-only 收官提交更新 `PROJECT_HISTORY.md`。
+- handoff 的常规状态同步不属于经验晋升；不得新增 journal、sidecar、task 状态文件或自动写入长期文档。
 - 最终验收后若才发现需修改非 docs-only 权威文件的新经验，顺延到下一轮，不得制造 acceptance 后实现/workflow 漂移。
 
 ### 3. 最终只运行一次标准验收
@@ -64,21 +64,22 @@ bash scripts/verify.sh
 
 失败时按失败范围修复后重验；无法解决则停止，不同步完成态文档。成功后从控制台和 acceptance JSON 提取 canonical 测试数、步骤与结果，回填当轮 `Acceptance Result`。
 
-同时逐项引用 Acceptance ID，并把 evidence 的 `git_head` 记录为 handoff 的 `Accepted implementation commit`。随后只做 README、handoff、history、iteration/index 的 docs-only 收官提交。
+同时逐项引用 Acceptance ID，并把 evidence 的 `git_head` 记录为 handoff 的 `Accepted implementation commit`。随后只做当轮 iteration、handoff 及必要时的按需文档 docs-only 收官提交。
 
 最终验收后回填完整 `Acceptance Result` 时，保留 implementation commit 前已经完成的 `Knowledge Promotion` 判断；不得在此时新改非 docs-only 权威文件。
 
-### 4. 就地更新 README
+### 4. 就地更新 handoff（常规收官核心）
 
-- `## 项目状态`：仅在里程碑范围或状态确实变化时更新，不追加逐轮实现细节或测试数。
-- `## 流水线 SOP（实时状态）`：就地替换最近一次 iter、真实日期和当前成果，更新受影响节点；不保留“上一轮/再上一轮”累述链。
-
-### 5. 就地更新 handoff 与 history
-
-- 按 `docs/AGENT_HANDOFF.md` 的 Maintenance Contract 更新 Current Snapshot、Capability Map、Latest Accepted Evidence、Open Gaps、Next Candidates 和 Latest Transition 中发生变化的事实。
-- Retained Working Memory 只在长期能力、边界、事故模式或恢复知识变化时就地修订。
-- `docs/PROJECT_HISTORY.md` 只补阶段里程碑、长期决策或工程教训，不复制 Acceptance Result 全文。
+- 按 `docs/AGENT_HANDOFF.md` 的 Maintenance Contract 就地更新 `Current Snapshot`、`Latest Accepted Evidence`、`Open Gaps`、`Next Candidates` 与 `Latest Transition` 中发生变化的事实。
+- 最新验收摘要只在 `Latest Accepted Evidence` 一处维护，并明确区分最近的离线验收（`mock-functional`）与真实模型验证（`provider-validated`），不要在快照表与 `Latest Transition` 重复抄写同一组测试数。
+- `Capability Map` 与 `Retained Working Memory` 仅在长期能力、边界、事故模式或恢复知识实际变化时就地修订。
 - 不得新增逐轮 `Phase Status - iter NNN`，不得把完整验收日志复制进 handoff。
+
+### 5. 按需更新 README 与 PROJECT_HISTORY
+
+- `README.md` 通过固定链接指向 `docs/AGENT_HANDOFF.md`，常规迭代**无需修改**。仅当 9 阶段 SOP 或产品能力实际变化时就地更新对应行；不得在 `README.md` 写入逐轮 iter 编号、追加逐轮实现段落或复制 `NNNN tests / N steps / N 秒` 类验收摘要。
+- `docs/PROJECT_HISTORY.md` 常规迭代**无需修改**。仅当 `Knowledge Promotion` 的 `destination` 明确选中 `docs/PROJECT_HISTORY.md`，或确有阶段里程碑需要折叠时，才精炼更新对应小节；不得新增逐轮实现索引或复制逐轮验收日志。
+- 默认必读三文件（`AGENTS.md` + `docs/AGENT_HANDOFF.md` + `docs/PROJECT_HISTORY.md`）UTF-8 合计保持 ≤ 35 KB 日常目标，严禁超过 40 KB 硬上限。
 
 ### 6. 收官一致性检查
 
@@ -89,11 +90,11 @@ bash scripts/verify.sh
 git diff --check HEAD
 ```
 
-这不是第二次全量验收。确认 iteration 八段、索引、README 与 handoff accepted iter 一致。
+这不是第二次全量验收。确认 iteration 八段、索引、handoff accepted iter、默认必读总字节上限与 `.claude/skills/` 软链边界全部一致。
 
 ## 输出
 
 - 报告 canonical 测试数、统一验收结果、各审查视角与未修风险。
-- 列出同步的文档，并给出 `docs(iterNNN): <收尾摘要>（验收 + 审查 + SOP/handoff 同步）` 草稿。
+- 列出实际同步的文档，并给出 `docs(iterNNN): <收尾摘要>（验收 + 审查 + handoff 同步）` 草稿。
 - 如代码尚未提交，提醒先提交代码/测试，再提交收官文档。
 - 不自动 push，等待用户验收。

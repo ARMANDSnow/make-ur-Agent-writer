@@ -14,7 +14,7 @@
 
 本机 LiteLLM DeepSeek adapter 位于：
 
-`/Users/dingyuxuan/Library/Python/3.9/lib/python/site-packages/litellm/llms/deepseek/chat/transformation.py`
+`<python-site-packages>/litellm/llms/deepseek/chat/transformation.py`
 
 观察点：
 

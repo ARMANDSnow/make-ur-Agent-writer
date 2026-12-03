@@ -23,10 +23,11 @@ Dragon Raja AI Continuer 是面向任意小说的原创与续写研究项目。�
 ## 迭代工作流
 
 - 每轮实现必须显式使用 `iter-start` 和 `iter-finish`。
-- 仓库内 `.agents/skills/{iter-start,iter-finish}` 是项目 workflow 的唯一真源；不得在用户目录维护项目专用副本。
+- 仓库内 `.agents/skills/{iter-start,iter-finish}` 是项目 workflow 的唯一真源；不得在用户目录或 `.claude/skills/` 维护独立副本（若为 Claude Code 保留 `.claude/skills/iter-{start,finish}` 入口，必须为指向 `.agents/skills/` 对应目录的软链接）。
 - iteration 文档固定 8 段：`Context / Plan / Acceptance / Implementation Notes / Acceptance Result / 文件变更汇总 / 不在本轮范围 / Notes`。
 - `iter-start` 新建当轮文档并更新 iteration 索引。
-- `iter-finish` 先跑聚焦检查，再完成只读多视角审查与修复，最后只跑一次标准全量验收；随后更新 README SOP，并**就地更新** handoff 当前快照和“Latest Transition”。
+- `iter-finish` 先跑聚焦检查，再完成只读多视角审查与修复，最后只跑一次标准全量验收；常规收官只回填当轮记录并**就地更新** `docs/AGENT_HANDOFF.md`（9 阶段 SOP 实际变化才更新 `README.md`；仅当 `Knowledge Promotion` 明确选中 `docs/PROJECT_HISTORY.md` 或确有阶段里程碑折叠时才更新 `PROJECT_HISTORY.md`）。
+- 默认必读三文件（`AGENTS.md` + `docs/AGENT_HANDOFF.md` + `docs/PROJECT_HISTORY.md`）UTF-8 合计目标 ≤ 35 KB，硬上限 40 KB（由 `scripts/check_agent_harness.py` 强制检查）；已退役领域与过程快照归档至 `docs/archive/`。
 - 收官默认至少两个独立只读 subagent：correctness 与 security/boundary。Web、runner、多 workspace、真模型或计费入口按风险增加视角。
 - 验收结论固定分为 `safe-blocked`、`mock-functional`、`local-e2e`、`provider-validated`；标准 `verify.sh` 使用 novel-only schema v3/profile，只能产生 `mock-functional`，不得据此宣称真实 provider 已验证。
 - 只 commit，不 push，等待用户验收。
@@ -39,7 +40,7 @@ Dragon Raja AI Continuer 是面向任意小说的原创与续写研究项目。�
 4. **Graceful degrade**：可选的 style examples、global facts、entity graph、continuation anchor 缺失时，mock 裸仓库仍须跑通。
 5. **真模型需逐次授权**：`scripts/{real,debate,write}_smoke.sh` 及任何真实文本模型入口，必须等用户明确授权。
 6. **范围收敛**：不顺手改计划外文件；真实运行暴露的阻塞 bug 可例外，但必须在 iteration 中记录。
-7. **SOP 实时性**：收官同步 README 的项目状态、9 阶段 SOP 和真实日期；handoff 保留当前值及经筛选的阶段级工作记忆，不复制逐轮完整验收日志。
+7. **记忆与 SOP 实时性**：`README.md` 通过固定链接指向 `AGENT_HANDOFF.md`，不写逐轮 iter 数字或复制验收测试数，仅在 9 阶段 SOP 或产品能力变化时更新；handoff 只在一处维护最新验收摘要并区分离线与真模型验证；`PROJECT_HISTORY.md` 只维护阶段里程碑与通用教训，不堆逐轮索引或验收日志。
 8. **收官审查**：优先使用内置代码/安全审查能力，并完成至少两个只读 subagent 视角。记录范围、结论、主线程复核和未修风险。
 9. **审查边界**：subagent 不得改文件、跑真模型、触碰 `.env`、`data/`、`outputs/`、`logs/` 或 `小说txt/`。
 10. **作品边界**：只创建、枚举和操作小说作品。遇到显式非小说类型时仅检查元数据，保留其原有目录和内容。
@@ -73,8 +74,9 @@ config/                  agent/model/linter/style 配置
 scripts/                 verify、harness checker、mock/real smoke、长跑入口
 tests/                   mock 隔离测试
 docs/AGENT_HANDOFF.md    当前状态单一真源
-docs/PROJECT_HISTORY.md  压缩后的里程碑与工程教训
+docs/PROJECT_HISTORY.md  小说主线里程碑与通用教训
 docs/iterations/         每轮审计记录，按需读取
+docs/archive/            已退役领域与历史过程冷档
 workspaces/<name>/       每书本地隔离目录，内容不提交
 data/ outputs/ logs/     legacy/mock 与本地产物，均 gitignored
 ```

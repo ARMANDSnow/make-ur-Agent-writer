@@ -36,18 +36,23 @@ class AgentHarnessCheckerTests(unittest.TestCase):
         )
         (self.root / ".agents/skills/iter-start").mkdir(parents=True)
         (self.root / ".agents/skills/iter-finish").mkdir(parents=True)
+        (self.root / ".gitignore").write_text(".claude/\n", encoding="utf-8")
         (self.root / "AGENTS.md").write_text(
             "# Agent rules\n\n## 标准验证\n\n```bash\nbash scripts/verify.sh\n```\n",
             encoding="utf-8",
         )
         (self.root / "README.md").write_text(
-            "# Project\n\n## 快速开始\n\n```bash\nbash scripts/verify.sh\n```\n\n"
-            "最近一次更新：**iter 101**（2026-07-14，收官）。\n",
+            "# Project\n\n当前状态见 [`docs/AGENT_HANDOFF.md`](docs/AGENT_HANDOFF.md)。\n\n"
+            "## 快速开始\n\n```bash\nbash scripts/verify.sh\n```\n",
             encoding="utf-8",
         )
         (self.root / "docs/AGENT_HANDOFF.md").write_text(
             "# Handoff\n\n| 项 | 当前值 |\n|---|---|\n"
             "| 更新时间 | iter 101，2026-07-14 收官 |\n",
+            encoding="utf-8",
+        )
+        (self.root / "docs/PROJECT_HISTORY.md").write_text(
+            "# Project History\n\nMilestone summary.\n",
             encoding="utf-8",
         )
         (self.root / "docs/iterations/README.md").write_text(
@@ -111,11 +116,6 @@ class AgentHarnessCheckerTests(unittest.TestCase):
         )
 
     def configure_legacy_111(self) -> None:
-        readme = self.root / "README.md"
-        readme.write_text(
-            readme.read_text(encoding="utf-8").replace("iter 101", "iter 111"),
-            encoding="utf-8",
-        )
         handoff = self.root / "docs/AGENT_HANDOFF.md"
         handoff.write_text(
             handoff.read_text(encoding="utf-8").replace("iter 101", "iter 111"),
@@ -151,11 +151,6 @@ class AgentHarnessCheckerTests(unittest.TestCase):
     ) -> Path:
         self.configure_legacy_111()
         accepted = "111" if active else "112"
-        readme = self.root / "README.md"
-        readme.write_text(
-            readme.read_text(encoding="utf-8").replace("iter 111", f"iter {accepted}"),
-            encoding="utf-8",
-        )
         handoff = self.root / "docs/AGENT_HANDOFF.md"
         handoff.write_text(
             handoff.read_text(encoding="utf-8").replace(
@@ -672,15 +667,98 @@ class AgentHarnessCheckerTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("obsolete workflow text", result.stderr)
 
-    def test_readme_and_handoff_iteration_drift_fails(self) -> None:
+    def test_readme_requires_handoff_link_and_filters_acceptance_summary(self) -> None:
         readme = self.root / "README.md"
+        original = readme.read_text(encoding="utf-8")
+
+        # Allowed capability boundary notes and tests/ directory references pass.
         readme.write_text(
-            readme.read_text(encoding="utf-8").replace("iter 101", "iter 100"),
+            original + "\n- `tests/`：mock 隔离测试\n- 真实 3 章已验证、10–20 章待验证\n",
+            encoding="utf-8",
+        )
+        ok = self.run_checker()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        # Missing handoff link fails.
+        readme.write_text("# Project\n\n## 快速开始\n", encoding="utf-8")
+        missing = self.run_checker()
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("stable link to docs/AGENT_HANDOFF.md", missing.stderr)
+
+        # Hardcoded per-iteration header fails.
+        readme.write_text(
+            original + "\n最近一次更新：**iter 101**（2026-07-14）\n",
+            encoding="utf-8",
+        )
+        stale = self.run_checker()
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("must not hardcode per-iteration header", stale.stderr)
+
+        # Duplicated acceptance test summary fails.
+        for snippet in ("1999 tests / 15 steps / 85 秒", "1999 tests / 15 steps"):
+            with self.subTest(snippet=snippet):
+                readme.write_text(original + f"\n最新：{snippet}\n", encoding="utf-8")
+                dup = self.run_checker()
+                self.assertNotEqual(dup.returncode, 0)
+                self.assertIn("must not duplicate per-iteration acceptance summary", dup.stderr)
+
+    def test_index_rejects_hardcoded_dated_accepted_line(self) -> None:
+        index = self.root / "docs/iterations/README.md"
+        index.write_text(
+            "当前 accepted：2026-08-15 / iter168。\n\n" + index.read_text(encoding="utf-8"),
             encoding="utf-8",
         )
         result = self.run_checker()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("accepted iteration mismatch", result.stderr)
+        self.assertIn("must not hardcode a dated accepted iteration line", result.stderr)
+
+    def test_default_memory_budget_enforces_40kib_hard_limit(self) -> None:
+        history = self.root / "docs/PROJECT_HISTORY.md"
+        others = (
+            (self.root / "AGENTS.md").stat().st_size
+            + (self.root / "docs/AGENT_HANDOFF.md").stat().st_size
+        )
+        limit = 40 * 1024
+        history.write_bytes(b"a" * (limit - others))
+        exact = self.run_checker()
+        self.assertEqual(exact.returncode, 0, exact.stderr)
+
+        history.write_bytes(b"a" * (limit - others + 1))
+        over = self.run_checker()
+        self.assertNotEqual(over.returncode, 0)
+        self.assertIn("hard limit", over.stderr)
+
+    def test_claude_skills_symlink_policy(self) -> None:
+        skills_dir = self.root / ".claude/skills"
+        skills_dir.mkdir(parents=True)
+
+        # Exact relative symlinks to .agents/skills pass.
+        for name in ("iter-start", "iter-finish"):
+            (skills_dir / name).symlink_to(f"../../.agents/skills/{name}")
+        ok = self.run_checker()
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+
+        # Wrong target symlink fails.
+        (skills_dir / "iter-finish").unlink()
+        (skills_dir / "iter-finish").symlink_to("../../.agents/skills/iter-start")
+        wrong = self.run_checker()
+        self.assertNotEqual(wrong.returncode, 0)
+        self.assertIn("must point to .agents/skills/iter-finish", wrong.stderr)
+
+        # Broken symlink fails.
+        (skills_dir / "iter-finish").unlink()
+        (skills_dir / "iter-finish").symlink_to("../../.agents/skills/nonexistent")
+        broken = self.run_checker()
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn("broken symlink", broken.stderr)
+
+        # Independent directory copy fails.
+        (skills_dir / "iter-finish").unlink()
+        (skills_dir / "iter-finish").mkdir()
+        (skills_dir / "iter-finish/SKILL.md").write_text("stale copy\n", encoding="utf-8")
+        copy = self.run_checker()
+        self.assertNotEqual(copy.returncode, 0)
+        self.assertIn("not an independent copy", copy.stderr)
 
     def test_nonconsecutive_index_ordinals_fail(self) -> None:
         index = self.root / "docs/iterations/README.md"

@@ -1,11 +1,11 @@
 ---
 name: iter-start
-description: 起一轮新迭代（Dragon Raja AI Continuer 项目）。建立 iteration_NNN_slug.md 的 8 段骨架并预填 Context/Plan、追加 iteration 索引、提示 README SOP 收官更新、输出 commit msg 草稿。当用户说“起 iter NNN / 开始新一轮迭代 / iter-start”时使用。
+description: 起一轮新迭代（Dragon Raja AI Continuer 项目）。建立 iteration_NNN_slug.md 的 8 段骨架并预填 Context/Plan、追加 iteration 索引、提醒收官同步边界、输出 commit msg 草稿。当用户说“起 iter NNN / 开始新一轮迭代 / iter-start”时使用。
 ---
 
 # iter-start — 起一轮新迭代
 
-本文件是项目 `iter-start` workflow 的唯一真源，随仓库同步；不得在用户级 skill 目录维护项目专用副本。
+本文件是项目 `iter-start` workflow 的唯一真源，随仓库同步；不得在用户级目录或 `.claude/skills/` 维护独立副本（本地 `.claude/skills/iter-start` 如保留入口，必须为指向本目录的软链接）。
 本 skill 只建立 iteration 文档与索引，不跑真模型、不碰 `.env`、`data/`、`outputs/`、`logs/` 或 `小说txt/`，也不要 commit、不要 push。
 
 ## 入参
@@ -107,9 +107,9 @@ docs/iterations/iteration_NNN_<slug>.md
 
 Acceptance 中每项可验证承诺使用唯一 `A<NNN>-<两位序号>`；收官时 Acceptance Result 必须逐项引用闭合。验收等级只能使用 `safe-blocked`、`mock-functional`、`local-e2e`、`provider-validated`。
 
-### 5. 提醒收官同步
+### 5. 提醒收官同步边界
 
-README 的项目状态表不按每轮追加。提醒实施者在 `iter-finish` 时仅在事实变化时更新项目状态，并就地替换 SOP 的最近一次更新时间；handoff 与 PROJECT_HISTORY 也按各自维护契约更新。
+常规收官只维护当轮 iteration 记录与 `docs/AGENT_HANDOFF.md`：`README.md` 通过固定链接指向 handoff，不逐轮更新 iter 编号或复制测试数，仅在 9 阶段 SOP 或产品能力实际变化时更新；`docs/PROJECT_HISTORY.md` 仅在 `Knowledge Promotion` 明确选中它或确有阶段里程碑折叠时才更新。
 
 ## 输出
 
