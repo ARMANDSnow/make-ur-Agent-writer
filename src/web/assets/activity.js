@@ -23,7 +23,7 @@
         (Array.isArray(c.rewrite_suggestions) ? c.rewrite_suggestions : []).slice(0, 20).forEach(function (issue) { issueRows.push({ issue: issue, fallback: "context" }); });
         if (!issueRows.length && c.needs_human_review === true) issueRows.push({ issue: {}, fallback: "context" });
         if (!issueRows.length) {
-          return '<article class="review-issue-card card"><div class="card-header"><div><p class="eyebrow ornament">第 ' + Number(c.chapter) + ' 章</p><h2>未发现需要查看的问题</h2></div><span class="badge no-dot">已检查</span></div>' +
+          return '<article class="review-issue-card card"><div class="card-header"><div><p class="muted">第 ' + Number(c.chapter) + ' 章</p><h2>未发现需要查看的问题</h2></div><span class="badge no-dot">已检查</span></div>' +
             '<div class="card-body"><p>已保存的检查记录中暂无人物、时间、地点、设定或前后文问题。</p></div>' +
             '<div class="card-footer"><a class="btn btn-secondary" href="' + detail + '#review">查看位置</a></div></article>';
         }
@@ -49,7 +49,7 @@
           const state = !rawState || /open|pending|unresolved|需要查看/.test(rawState) ? "需要查看" : /resolved|closed|已检查/.test(rawState) ? "已检查" : "状态待确认";
           const copy = labels[category] || labels.context;
           return '<article class="review-issue-card card">' +
-            '<div class="card-header"><div><p class="eyebrow ornament">第 ' + Number(c.chapter) + ' 章 · 问题 ' + (index + 1) + '</p><h2>' + copy[0] + '</h2></div>' +
+            '<div class="card-header"><div><p class="muted">第 ' + Number(c.chapter) + ' 章，问题 ' + (index + 1) + '</p><h2>' + copy[0] + '</h2></div>' +
             '<div class="cluster"><span class="badge no-dot">严重程度：' + severity + '</span><span class="badge no-dot">' + state + '</span></div></div>' +
             '<div class="card-body"><p>' + copy[1] + '</p><dl class="review-safe-meta"><div><dt>对应位置</dt><dd>第 ' + Number(c.chapter) + ' 章</dd></div><div><dt>处理状态</dt><dd>' + state + '</dd></div></dl></div>' +
             '<div class="card-footer"><a class="btn btn-secondary" href="' + detail + '#review">查看位置</a></div></article>';
@@ -210,7 +210,7 @@
           }
           return (
             '<article class="job-record-card" data-job-card data-job-group="' + group + '">' +
-            '<div class="job-record-main"><p class="eyebrow ornament">任务</p><h2>' + escapeHtml(stepLabel(job.step)) + '</h2>' +
+            '<div class="job-record-main"><h2>' + escapeHtml(stepLabel(job.step)) + '</h2>' +
             '<p class="muted">最近更新：' + escapeHtml(formatJobTimestamp(job.finished_at || job.started_at)) + '</p></div>' +
             '<div class="job-record-state">' + statusBadge(status) +
             (group === "active" && Number.isFinite(Number(job.progress))

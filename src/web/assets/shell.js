@@ -619,7 +619,7 @@
   }
   function emptyState(title, body, ctaHtml) {
     return (
-      '<div class="empty-state"><span class="ornament">✦</span>' +
+      '<div class="empty-state">' +
       '<h3>' + escapeHtml(title) + '</h3>' +
       '<p class="muted">' + escapeHtml(body || "") + '</p>' +
       (ctaHtml ? '<div class="cta">' + ctaHtml + '</div>' : '') +

@@ -70,6 +70,48 @@ class WebDesignSystemTests(unittest.TestCase):
         self.assertNotIn(".ui-novel) .btn-primary {\n  background: var(--amber);", css)
 
 
+    def test_editor_reference_retries_then_keeps_the_current_chapter_only(self) -> None:
+        # Exercise the shipped handlers against synthetic plan data, including an
+        # older plan with only opening/closing scenes and a changed start point.
+        js = static.JS_DASHBOARD
+        notice = js[js.index("  function planConsistencyNotice("):js.index("  function renderPlanSummary(")]
+        reference = js[js.index("  function bindChapterReference("):js.index("  function renderChapterDetailLoadError(")]
+        script = notice + reference + r"""
+const assert = require("node:assert/strict");
+let toggle, requests = 0;
+const fold = { open: true, addEventListener: (_, handler) => { toggle = handler; } };
+const children = [];
+const body = { appendChild: node => children.push(node), append: text => children.push(text) };
+const document = {
+  getElementById: id => id === "chapter-reference" ? fold : body,
+  createElement: tag => ({tag}),
+};
+const wsUrl = path => "/api/workspace/test" + path;
+async function fetchJson(url) {
+  assert.equal(url, "/api/workspace/test/plan");
+  if (++requests === 1) throw Error("offline");
+  return {
+    outline_consistency: {checked:true, stale:true},
+    plan: {chapters:[
+      {chapter_no:1, plot_purpose:"other chapter"},
+      {chapter_no:2, opening_scene:"<user input>", ending_hook:"end"}
+    ]}
+  };
+}
+(async () => {
+  bindChapterReference(2);
+  await toggle();
+  assert.match(body.textContent, /重试/);
+  await toggle();
+  assert.match(body.innerHTML, /续写起点已经变化/);
+  assert.deepEqual(children.map(n => n.textContent), ["开场：<user input>", "结尾：end"]);
+  await toggle();
+  assert.equal(requests, 2);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        result = subprocess.run(["node", "-e", script], text=True, capture_output=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_current_step_dynamic_matrix_uses_safe_fallback(self) -> None:
         js = static.JS_DASHBOARD
         start = js.index("function currentStepLabel(")

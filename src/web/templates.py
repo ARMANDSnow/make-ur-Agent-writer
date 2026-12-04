@@ -58,15 +58,16 @@ def _write_budget_default() -> float:
 
 _BASE_TPL = Template(
     """<!doctype html>
-<html lang="zh">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>$TITLE</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%23FBF7F0'/><text x='16' y='23' font-size='20' text-anchor='middle' fill='%233F6B5A'>&#10022;</text></svg>">
+<script>document.documentElement.classList.add("js");</script>
 <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
+<body data-page="$PAGE_KIND">
 <div class="app $APP_CLASS">
   <a class="skip-content" href="#main-content">跳到主要内容</a>
   $SIDEBAR
@@ -82,6 +83,7 @@ _BASE_TPL = Template(
       </div>
     </header>
     <main class="page" id="main-content" tabindex="-1">
+      <noscript>编辑、保存和读取作品记录需要开启浏览器的 JavaScript。</noscript>
       $MAIN
     </main>
     <div class="toast-stack" id="toast-stack" aria-live="polite"></div>
@@ -197,14 +199,14 @@ def _sidebar(workspaces: Iterable[str], active_workspace: str = "", active_secti
         )
     return (
         '<aside class="sidebar" id="app-sidebar" aria-label="作品导航">'
-        '<a class="brand" href="/library" data-leave-guard><span>✦</span> 续写工作台</a>'
+        '<a class="brand" href="/library" data-leave-guard>' + _LP_LOGO_SVG + ' 续写工作台</a>'
         f'{sections_html}'
         '<div class="sidebar-section sidebar-library">'
         f'<h4>书架 <span>{len(items)}</span></h4>'
         f'<div class="sidebar-library-list">{work_html}</div>'
         '</div>'
         '<div class="sidebar-footer">'
-        '<span>仅在本机运行 · 单用户</span>'
+        '<span>本机单用户工作台</span>'
         '<span>离线模式可用</span>'
         '</div>'
         '</aside>'
@@ -235,7 +237,7 @@ def render_workspace_type_unknown(name: str, workspaces: Iterable[str]) -> str:
     """Fail-closed page for present but unreadable workspace metadata."""
     main = (
         '<section class="section"><div class="empty-state">'
-        '<span class="ornament">✦</span><h3>作品类型待确认</h3>'
+        '<span class="ornament" aria-hidden="true"></span><h3>作品类型待确认</h3>'
         '<p class="muted">暂时无法确认这部作品是当前主线支持的小说类型，因此没有打开创作页面。作品内容没有被修改。</p>'
         '<div class="cta cluster"><a class="btn btn-secondary" href="/library">返回作品列表</a>'
         '<button type="button" class="btn btn-ghost" data-cta-action="reload">重新读取</button></div>'
@@ -319,7 +321,6 @@ def render_trash(workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">回收站</p>'
         '<h1>已删除的作品</h1>'
         '<p class="muted">这里的内容尚未永久删除。你可以恢复作品，或在确认名称后永久删除。</p>'
         '</div>'
@@ -363,16 +364,10 @@ def _novel_overview_main(name: str) -> str:
     return (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">作品</p>'
         f'<h1>{escape(name)}</h1>'
         '<p class="muted" id="overview-mode-intro">正在确认当前创作阶段与已保存内容。</p>'
         '</div>'
         '<div id="overview-status-badge"></div>'
-        '<div class="topbar-actions">'
-        '<button type="button" class="btn btn-danger btn-sm" id="delete-workspace-btn">'
-        '删除作品…'
-        '</button>'
-        '</div>'
         '</header>'
         '<section class="overview-hero phase-d-overview">'
         '<div class="next-action" id="overview-next-action"></div>'
@@ -395,6 +390,12 @@ def _novel_overview_main(name: str) -> str:
         '<div class="card-body" id="overview-detail-cost"></div></details>'
         '</div>'
         '</section>'
+        '<div class="work-management">'
+        '<button type="button" class="btn btn-danger btn-sm" id="delete-workspace-btn">'
+        '删除作品…'
+        '</button>'
+        '</div>'
+
     )
 
 
@@ -432,7 +433,6 @@ def render_workspace_continue(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">高级创作</p>'
         '<h1>批量续写</h1>'
         '<p class="muted">适合已有起点和章节计划的作品。首次创作请先使用单章创作工作台。</p>'
         '</div>'
@@ -521,7 +521,7 @@ def render_workspace_continue(name: str, workspaces: Iterable[str]) -> str:
         '<div id="write-book-status"></div>'
         '</div>'
         '<div class="card-footer">'
-        '<a class="btn btn-ghost btn-sm" href="/w/' + escape(name) + '/jobs">查看任务历史 →</a>'
+        '<a class="btn btn-ghost btn-sm" href="/w/' + escape(name) + '/jobs">查看任务历史</a>'
         '</div>'
         '</div></div>'
         '</section>'
@@ -561,7 +561,6 @@ def render_workspace_workbench(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">工作台</p>'
         '<h1>单章创作工作台</h1>'
         '<p class="muted">按准备设定、生成大纲、生成细纲、撰写正文四个阶段继续；已保存结果不会被自动覆盖。</p>'
         '</div>'
@@ -570,8 +569,9 @@ def render_workspace_workbench(name: str, workspaces: Iterable[str]) -> str:
 
         # iter062: clickable step rail — jump back to any done/current stage;
         # locked stages are non-interactive. Filled by refreshWorkbench().
-        '<div class="workbench-running-note" role="note">任务开始后可以离开此页，处理仍会继续；随时从“任务记录”返回查看。</div>'
+        '<div class="writing-spread"><div class="stage-index">'
         '<ol class="stepbar" id="workbench-stepbar" aria-label="四阶段进度"></ol>'
+        '<div class="workbench-running-note" role="note">任务开始后可以离开此页，处理仍会继续；随时从“任务记录”返回查看。</div></div>'
 
         '<section class="continue-flow">'
         # stage ① 设定 (prepare-greenfield)
@@ -636,7 +636,7 @@ def render_workspace_workbench(name: str, workspaces: Iterable[str]) -> str:
         '<div id="style-card-body">'
         '<p class="muted" style="margin:8px 0">从预置库选一张，或上传样本提取；可在下方编辑器微调。仅从立意创建的作品生效，下一章写作时应用。</p>'
         '<div id="style-preset-grid" class="grid cols-3"></div>'
-        '<details style="margin-top:12px"><summary class="muted">没有合适的？从写作样本提取 →</summary>'
+        '<details style="margin-top:12px"><summary class="muted">没有合适的？从写作样本提取</summary>'
         '<div class="field" style="margin-top:8px"><label for="style-sample-text">粘贴写作样本（≥200 字；只提炼笔法，不复制情节）</label>'
         '<textarea id="style-sample-text" rows="5"></textarea></div>'
         '<div class="field"><label for="style-sample-file">或上传文本文件（.txt / .md）</label>'
@@ -767,10 +767,10 @@ def render_workspace_workbench(name: str, workspaces: Iterable[str]) -> str:
         '<div id="write-book-status"></div>'
         '</div>'
         '<div class="card-footer">'
-        '<a class="btn btn-ghost btn-sm" href="/w/' + esc + '/chapters">查看章节 →</a>'
+        '<a class="btn btn-ghost btn-sm" href="/w/' + esc + '/chapters">查看章节</a>'
         '</div>'
         '</div></div>'
-        '</section>'
+        '</section></div>'
     )
     return _render_shell(
         title=f"{name} · 工作台",
@@ -792,7 +792,6 @@ def render_workspace_plan(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">故事规划</p>'
         '<h1>故事规划</h1>'
         '<p class="muted">章节计划可以编辑；全局大纲和创作决定仅供查看。本页不会重新生成内容。</p>'
         '</div>'
@@ -832,7 +831,6 @@ def render_workspace_chapters(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">章节</p>'
         '<h1>章节列表</h1>'
         '<p class="muted">原文章节仅供阅读参照；续写章节可以打开、编辑并查看保存与检查记录。</p>'
         '</div>'
@@ -849,7 +847,7 @@ def render_workspace_chapters(name: str, workspaces: Iterable[str]) -> str:
         '<button type="button" class="btn btn-secondary" id="chapter-clear-filter">清除筛选</button>'
         '</div>'
         '<div id="chapter-filter-status" class="sr-status" role="status" aria-live="polite"></div>'
-        '<div class="card flush"><div class="card-body" id="chapters-table"></div></div>'
+        '<div id="chapters-table"></div>'
         '</section>'
     )
     return _render_shell(
@@ -874,7 +872,6 @@ def render_workspace_search(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">内容搜索</p>'
         '<h1>内容搜索</h1>'
         '<p class="muted">在章节、人物和故事资料中组合查找；输入内容按原样匹配。</p>'
         '</div>'
@@ -882,10 +879,10 @@ def render_workspace_search(name: str, workspaces: Iterable[str]) -> str:
         '<section class="section">'
         '<div class="search-hero">'
         '<div class="search-box-wrap">'
-        '<span class="search-icon" aria-hidden="true">✦</span>'
+        '<span class="search-icon" aria-hidden="true"></span>'
         '<input type="search" id="search-input" class="search-box" '
         'aria-label="全文搜索关键词" '
-        'placeholder="输入关键词，如「路明非」「言灵」「诺诺」…" autofocus '
+        'placeholder="输入人名、地点或情节关键词" autofocus '
         'autocomplete="off" spellcheck="false">'
         '</div>'
         '<div class="search-sources cluster" id="search-sources">'
@@ -897,7 +894,7 @@ def render_workspace_search(name: str, workspaces: Iterable[str]) -> str:
         '</div>'
         '<p class="search-summary muted" id="search-summary"></p>'
         '<div id="search-results" class="search-results">'
-        '<div class="empty-state"><span class="ornament">✦</span>'
+        '<div class="empty-state"><span class="ornament" aria-hidden="true"></span>'
         '<h3>输入关键词开始检索</h3>'
         '<p class="muted">支持跨章定位实体、伏笔与关键词。</p></div>'
         '</div>'
@@ -927,7 +924,7 @@ def render_workspace_chapter_detail(name: str, chapter_no: int, workspaces: Iter
         '<div class="chapter-meta-bar" id="chapter-meta-bar"></div>'
         '</div>'
         '<div class="topbar-actions">'
-        f'<a class="btn btn-ghost btn-sm" href="/w/{escape(name)}/chapters" data-leave-guard>← 返回章节列表</a>'
+        f'<a class="btn btn-ghost btn-sm" href="/w/{escape(name)}/chapters" data-leave-guard>返回章节列表</a>'
         f'<a class="btn btn-ghost btn-sm" href="/w/{escape(name)}/" data-leave-guard>回作品概览</a>'
         '</div>'
         '</header>'
@@ -947,6 +944,8 @@ def render_workspace_chapter_detail(name: str, chapter_no: int, workspaces: Iter
         # iter 050 (B1/B2): in-place draft edit + re-review
         '<div class="tab-panel" id="tab-edit">'
         '<div class="card"><div class="card-body">'
+        '<details class="chapter-reference" id="chapter-reference"><summary>对照本章细纲</summary>'
+        '<div id="chapter-reference-body" aria-live="polite"></div></details>'
         '<div class="field"><div class="editor-heading"><label for="draft-edit-area">正文内容</label>'
         '<span id="draft-character-count" class="muted"></span></div>'
         '<textarea id="draft-edit-area" disabled rows="24" placeholder="载入中…" aria-describedby="draft-edit-help"></textarea></div>'
@@ -991,13 +990,12 @@ def render_workspace_reviews(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">内容检查</p>'
         '<h1>内容检查</h1>'
         '<p class="muted">集中查看人物、时间、地点、设定与前后文问题。本页只提供查看位置，不会修改检查状态。</p>'
         '</div>'
         '</header>'
         '<section class="section">'
-        '<div class="card flush"><div class="card-body" id="reviews-panel"></div></div>'
+        '<div id="reviews-panel"></div>'
         '</section>'
     )
     return _render_shell(
@@ -1020,7 +1018,6 @@ def render_workspace_insights(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">数据</p>'
         '<h1>创作数据</h1>'
         '<p class="muted">只读汇总已保存记录中的各章使用额度、内容复用情况与内容检查分项。</p>'
         '</div>'
@@ -1062,7 +1059,6 @@ def render_workspace_jobs(name: str, workspaces: Iterable[str]) -> str:
     main = (
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">任务</p>'
         '<h1>任务记录</h1>'
         '<p class="muted">任务离页后仍会继续。这里按已保存状态显示进度、结果和安全恢复入口。</p>'
         '</div>'
@@ -1075,7 +1071,7 @@ def render_workspace_jobs(name: str, workspaces: Iterable[str]) -> str:
         '</section>'
         '<div id="jobs-filter-status" class="sr-status" role="status" aria-live="polite"></div>'
         '<section class="section">'
-        '<div class="card flush"><div class="card-body" id="jobs-recent"></div></div>'
+        '<div id="jobs-recent"></div>'
         '</section>'
         '<div id="jobs-logs" hidden aria-hidden="true"></div>'
     )
@@ -1097,10 +1093,9 @@ def render_workspace_jobs(name: str, workspaces: Iterable[str]) -> str:
 
 def render_wizard() -> str:
     main = (
-        '<div class="slim-shell">'
+        '<div class="slim-shell form-spread"><div class="form-intro">'
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">新建作品</p>'
         '<h1>创建作品</h1>'
         '<p class="muted">先选择创作方式；每种方式所需内容、是否生成以及完成后的去向都不同。</p>'
         '</div>'
@@ -1109,8 +1104,9 @@ def render_wizard() -> str:
         '<p class="muted wizard-mode-help">需要使用真实生成服务时，请先在 '
         '<a href="/settings">设置</a> 中完成连接配置并重启；默认离线试跑不会发起真实请求。</p>'
 
+        '</div><div class="form-content">'
         '<section class="card" id="panel-type">'
-        '<div class="card-header"><h3 class="ornament">第 0 步 · 类型</h3></div>'
+        '<div class="card-header"><h3 class="ornament">选择创作方式</h3></div>'
         '<div class="card-body">'
         '<form id="type-form" class="stack" aria-describedby="type-form-help">'
         '<p id="type-form-help" class="muted">选择后会先进入对应表单，不会立即创建或生成内容。</p>'
@@ -1131,10 +1127,10 @@ def render_wizard() -> str:
         '</section>'
 
         '<section class="card" id="panel-upload" hidden>'
-        '<div class="card-header"><h3 class="ornament">第 1 步 · 上传小说</h3></div>'
+        '<div class="card-header"><h3 class="ornament">导入本地原文</h3></div>'
         '<div class="card-body">'
         '<div class="wizard-help-card">'
-        '<p class="eyebrow ornament">会发生什么</p>'
+        '<h4>导入流程</h4>'
         '<div class="kv-list compact">'
         '<div class="k">1</div><div class="v">导入文本并切章</div>'
         '<div class="k">2</div><div class="v">保存为续写作品，不生成正文</div>'
@@ -1169,7 +1165,7 @@ def render_wizard() -> str:
         '</div>'
         '</details>'
         '<div class="form-actions">'
-        '<button type="button" class="btn btn-ghost" data-back-to-type>← 返回</button>'
+        '<button type="button" class="btn btn-ghost" data-back-to-type>返回</button>'
         '<button type="submit" class="btn btn-primary">导入并整理</button>'
         '</div>'
         '</form>'
@@ -1179,7 +1175,7 @@ def render_wizard() -> str:
         '</section>'
 
         '<section class="card" id="panel-premise" hidden>'
-        '<div class="card-header"><h3 class="ornament">第 1 步 · 一句话开书</h3></div>'
+        '<div class="card-header"><h3 class="ornament">写下故事立意</h3></div>'
         '<div class="card-body">'
         '<form id="premise-form" class="stack">'
         '<div class="field">'
@@ -1206,7 +1202,7 @@ def render_wizard() -> str:
         '自动扩写设定（推荐）：把一句话立意扩成结构化设定稿，可在工作台查看 / 编辑'
         '</label></div>'
         '<div class="form-actions">'
-        '<button type="button" class="btn btn-ghost" data-back-to-type>← 返回</button>'
+        '<button type="button" class="btn btn-ghost" data-back-to-type>返回</button>'
         '<button type="submit" class="btn btn-paid" data-ui-action="paid">从一句话开始</button>'
         '</div>'
         '</form>'
@@ -1215,9 +1211,10 @@ def render_wizard() -> str:
         '</section>'
 
         '<section class="card" id="panel-progress" hidden>'
-        '<div class="card-header"><h3 class="ornament">第 2 步 · 创建进度</h3></div>'
+        '<div class="card-header"><h3 class="ornament">创建进度</h3></div>'
         '<div class="card-body" id="progress-body"><p class="muted">等待任务开始…</p></div>'
         '</section>'
+        '</div>'
         '</div>'
     )
     return _render_shell(
@@ -1238,14 +1235,14 @@ def render_wizard() -> str:
 
 def render_settings() -> str:
     main = (
-        '<div class="slim-shell">'
+        '<div class="slim-shell form-spread"><div class="form-intro">'
         '<header class="page-header">'
         '<div class="titles">'
-        '<p class="eyebrow ornament">设置</p>'
         '<h1>使用设置</h1>'
         '<p class="muted">查看当前运行方式并调整创作偏好；连接信息仅在高级设置中按需修改。</p>'
         '</div>'
         '</header>'
+        '</div><div class="form-content">'
         '<section class="card">'
         '<div class="card-header"><h3 class="ornament">当前运行方式</h3></div>'
         '<div class="card-body">'
@@ -1253,7 +1250,7 @@ def render_settings() -> str:
         '<p class="muted">“离线模式”表示不会发起真实请求；“尚未开始”只表示当前没有创作任务，两者含义不同。</p>'
         '</div></section>'
         '<section class="card">'
-        '<div class="card-header"><h3 class="ornament">创作偏好</h3><span class="badge no-dot badge-muted">可修改</span></div>'
+        '<div class="card-header"><h3 class="ornament">创作偏好</h3></div>'
         '<div class="card-body">'
         '<div id="restart-banner" hidden></div>'
         '<form id="settings-form" class="stack" aria-describedby="settings-help"></form>'
@@ -1264,6 +1261,7 @@ def render_settings() -> str:
         '<button type="submit" form="settings-form" class="btn btn-primary">保存设置</button>'
         '</div>'
         '</section>'
+        '</div>'
         '</div>'
     )
     return _render_shell(
@@ -1302,14 +1300,12 @@ def render_landing() -> str:
         '<div class="lp">'
         '<header class="lp-hero">'
         '<div class="lp-intro">'
-        '<h1 class="lp-title">续写工作台</h1>'
+        '<h1 class="lp-title">写下一章</h1>'
         '<p class="lp-lead">从一句设定开始原创，或接着已有的小说写下去。</p>'
         '<div class="lp-hero-cta cluster">'
         '<a class="btn btn-primary" href="/wizard">创建小说作品</a>'
         '<a class="btn btn-secondary" href="/library">打开已有作品</a>'
         '</div></div>'
-        '<div class="lp-jacket" aria-hidden="true"><div class="lp-cover">'
-        + _LP_LOGO_SVG + '</div></div>'
         '</header>'
         '<section class="lp-process" aria-label="小说创作流程">'
         '<h2>创作流程</h2>'
@@ -1324,7 +1320,7 @@ def render_landing() -> str:
         title="续写工作台 · 本地协作创作工具",
         page_kind="landing",
         main_html=main,
-        breadcrumb_html=_crumbs([("续写工作台", None)]),
+        breadcrumb_html=_LP_LOGO_SVG + _crumbs([("续写工作台", None)]),
         topbar_actions_html='<a class="btn btn-ghost" href="/settings">⚙ 设置</a>',
         sidebar_html="",
         extra_scripts="",

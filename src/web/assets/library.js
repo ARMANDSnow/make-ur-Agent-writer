@@ -23,7 +23,12 @@
         if (live) live.textContent = "当前没有作品。";
         return;
       }
-      if (stats) stats.textContent = "共 " + items.length + " 部作品";
+      // Public timestamps use one sortable local ISO format. Keep the server's
+      // stable order for ties and place entries without a timestamp last.
+      items.sort(function (a, b) {
+        return String(b.updated_at || "").localeCompare(String(a.updated_at || ""));
+      });
+      if (stats) stats.textContent = "共 " + items.length + " 部作品，按最近更新排列";
       function renderItems(query) {
         const normalized = String(query || "").trim().toLocaleLowerCase("zh-CN");
         const visible = normalized ? items.filter(function (item) {
@@ -158,7 +163,7 @@
         return;
       }
       const chapter = Number(drafts[0].chapter);
-      box.innerHTML = '<div class="card"><div class="card-body section-title"><div><p class="eyebrow ornament">最近保存</p><h3>第 ' + chapter + ' 章</h3><p class="muted">内容来自已保存正文。</p></div><a class="btn btn-primary" href="' + wsHref("/chapter/" + chapter) + '">打开章节</a></div></div>';
+      box.innerHTML = '<div class="card"><div class="card-body section-title"><div><h3>第 ' + chapter + ' 章</h3><p class="muted">内容来自已保存正文。</p></div><a class="btn btn-primary" href="' + wsHref("/chapter/" + chapter) + '">打开章节</a></div></div>';
     } catch (err) {
       box.innerHTML = publicLoadError("最近章节没有读取成功", "已保存内容不受影响，可从章节列表继续查找。", '<a class="btn btn-secondary" href="' + wsHref("/chapters") + '">打开章节列表</a>');
     }
@@ -230,9 +235,8 @@
         cta = '<a class="btn btn-primary" href="/w/' + encodeURIComponent(ws) + '/workbench">进入创作工作台</a>';
       }
       nextAction.innerHTML =
-        '<p class="eyebrow ornament">下一步</p>' +
         '<h2>' + escapeHtml(hint) + '</h2>' +
-        '<p class="hint">' + (greenfield ? '创作模式：原创开书' : '续写起点：' + escapeHtml(start)) + '　·　章节计划：' + safePublicCount((item.plan || {}).chapters) + ' 章</p>' +
+        '<p class="hint">' + (greenfield ? '创作模式：原创开书' : '续写起点：' + escapeHtml(start)) + '，章节计划：' + safePublicCount((item.plan || {}).chapters) + ' 章</p>' +
         '<div class="cta-row">' + cta + '</div>';
     }
     const blockersBox = document.getElementById("overview-blockers");

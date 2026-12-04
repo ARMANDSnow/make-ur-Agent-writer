@@ -21,6 +21,16 @@
       if (dcBox) dcBox.innerHTML = "";
     }
   }
+  function planConsistencyNotice(consistency) {
+    if (!consistency || !consistency.checked) return "";
+    if (consistency.stale) {
+      return '<p class="alert error">续写起点已经变化。请回到创作工作台重新生成大纲，再继续使用章节计划。</p>';
+    }
+    if (consistency.metadata_missing) {
+      return '<p class="alert info">大纲状态需要确认。请回到创作工作台重新生成大纲后再继续。</p>';
+    }
+    return "";
+  }
   function renderPlanSummary(box, data) {
     if (!box) return;
     const plan = data.plan || {};
@@ -29,19 +39,7 @@
     const planRows = Array.isArray(plan.chapters) ? plan.chapters.filter(function (item) { return item && typeof item === "object" && !Array.isArray(item); }) : [];
     const target = targetRaw == null ? (planRows.length || null) : targetRaw;
     // iter 053a: outline↔start-point staleness warning (audit A5).
-    const oc = data.outline_consistency || {};
-    let outlineWarn = '';
-    // iter072 (#8): point Web users at the in-app action ("② 大纲 · 生成大纲" on
-    // the workbench) instead of leaking a non-executable CLI command
-    // (`debate --force`) they have no terminal to run.
-    if (oc.checked && oc.stale) {
-      outlineWarn =
-        '<div class="alert error" style="margin-top:8px"><strong>大纲需要更新：</strong>' +
-        '续写起点已经变化。请回到创作工作台重新生成大纲，再继续使用章节计划。</div>';
-    } else if (oc.checked && oc.metadata_missing) {
-      outlineWarn =
-        '<div class="alert info" style="margin-top:8px">大纲状态需要确认。请回到创作工作台重新生成大纲后再继续。</div>';
-    }
+    const outlineWarn = planConsistencyNotice(data.outline_consistency);
     box.innerHTML =
       '<span class="badge no-dot">续写起点 ' + escapeHtml(plan.start_chapter_id || "尚未设置") + '</span>' +
       '<span class="badge no-dot">已写 ' + safePublicCount(drafts.length) + ' / 计划 ' + (target == null ? "状态待确认" : target) + '</span>' +
@@ -68,8 +66,7 @@
       const verdict = draftVerdicts && draftVerdicts[String(no)];
       const head =
         '<div class="card-header" style="align-items:flex-start">' +
-        '<div><p class="eyebrow ornament">第 ' + escapeHtml(String(c.chapter_no || "?")) + ' 章</p>' +
-        '<h3>' + escapeHtml(typeof c.title === "string" ? c.title.slice(0, 160) : "未命名章节") + '</h3></div>' +
+        '<div><h3><small>第 ' + no + ' 章</small>' + escapeHtml(typeof c.title === "string" ? c.title.slice(0, 160) : "未命名章节") + '</h3></div>' +
         '<div class="cluster">' +
         (written ? '<span class="badge ready">已写</span>' : '<span class="badge no-dot">未写</span>') +
         (written && verdict ? verdictBadge(verdict) : '') +
@@ -90,7 +87,7 @@
         (c.target_chinese_chars ? '<p class="muted">目标字数：' + escapeHtml(String(c.target_chinese_chars)) + '</p>' : '') +
         '<div class="form-actions"><button type="button" class="btn btn-secondary" data-plan-page-edit="' + no + '">编辑章节计划</button></div>' +
         '</div>';
-      return '<div class="card" style="margin-bottom:16px">' + head + body + '</div>';
+      return '<div class="card plan-entry">' + head + body + '</div>';
     }).join("");
     box.innerHTML = arcHtml + cards;
     box.querySelectorAll("[data-plan-page-edit]").forEach(function (button) {
@@ -113,7 +110,7 @@
     function listValue(id) { return value(id).split("\n").map(function (item) { return item.trim(); }).filter(Boolean); }
     box.innerHTML =
       '<form id="plan-page-editor" class="card plan-page-editor" aria-busy="false">' +
-      '<div class="card-header"><div><p class="eyebrow ornament">第 ' + chapterNo + ' 章</p><h2 id="plan-page-editor-title" tabindex="-1">编辑章节计划</h2></div></div>' +
+      '<div class="card-header"><div><h2 id="plan-page-editor-title" tabindex="-1">编辑第 ' + chapterNo + ' 章计划</h2></div></div>' +
       '<div class="card-body form-grid">' +
       '<div class="field"><label for="plan-page-title">章节标题</label><input id="plan-page-title" value="' + escapeHtml(chapter.title || "") + '"></div>' +
       '<div class="field"><label for="plan-page-opening">开场场景</label><textarea id="plan-page-opening" rows="3">' + escapeHtml(chapter.opening_scene || "") + '</textarea></div>' +

@@ -79,7 +79,7 @@ python3 main.py web --port 9999
 | `foreshadowing list/resolve/ttl` | 查看伏笔、确认当前正文回收证据、调整期限 |
 | `drive-book start/status/resume/stop/report` | 长程驱动与恢复 |
 | `style-fingerprint` / `style-drift` | 文风 baseline、检测与报告 |
-| `web --port 8765` | 本地 Web 工作台 |
+| `web --port 8765` | 本地小说工作台，支持在编辑正文时对照本章细纲 |
 | `preflight` / `status` / `estimate-cost` | 守门、状态与成本 |
 
 完整参数见 `python3 main.py <command> --help`。
