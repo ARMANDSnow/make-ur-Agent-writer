@@ -1,7 +1,7 @@
 /* Hallmark · redesign: full · scope: app · theme: retained paper, jade and Songti · hero: writing entry and chapter index */
 /* Critique: keep the writer's work in the foreground; reserve coloured surfaces for controls and status. */
 /* Hallmark · reworded "续写工作台" to "写下一章" · the mast already names the product; the entry names its job. */
-/* Hallmark · waive 72 on overview and batch writing: Chromium reports text ranges inside closed native details; the summary alone is painted. */
+/* Hallmark · waive 72 · confirmed every flagged text node belongs to a closed native details element on overview or batch writing · Chromium measures hidden text ranges; the visible summaries retain their padding. */
 :root{
   /* paper / ink palette */
   --bg-paper: #FBF7F0;
