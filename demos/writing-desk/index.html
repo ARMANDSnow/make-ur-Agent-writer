@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>雾港来信 · 页间创作台</title>
+  <link rel="stylesheet" href="desk.css">
+  <script defer src="desk.js"></script>
+</head>
+<body>
+  <a class="skip" href="#chapter">跳到当前章节</a>
+  <header class="mast">
+    <div class="mast-inner">
+      <div class="brand"><i class="mark" aria-hidden="true"></i>页间<span>小说创作台</span></div>
+      <nav aria-label="工作区"><button id="deskNav" aria-current="page">创作台</button><button id="archiveNav">故事资料</button></nav>
+      <span class="mode"><i aria-hidden="true"></i>本地演示</span>
+    </div>
+  </header>
+  <main class="layout">
+    <aside class="shelf" aria-label="作品与章节">
+      <div class="cover">
+        <img src="harbor.jpg" alt="海雾中，灯塔的光束掠过一艘小船">
+        <div class="cover-copy"><span>悬疑小说</span><h1>雾港来信</h1></div>
+      </div>
+      <div class="index-title"><h2>章节目录</h2><span>共 3 章</span></div>
+      <div id="chapterList" aria-label="章节" role="group"></div>
+      <label class="mobile-picker">当前章节<select id="mobileChapter"></select></label>
+    </aside>
+    <article class="sheet" id="chapter" tabindex="-1">
+      <header class="chapter-head">
+        <div class="locator"><span>第一卷</span><i></i>雾线</div>
+        <div class="heading"><h2 id="chapterTitle"></h2><span class="folio" aria-hidden="true" id="folio"></span></div>
+        <p id="chapterGoal"></p>
+      </header>
+      <div class="tabs" aria-label="章节内容" role="group">
+        <button id="outlineTab" aria-pressed="true">本章细纲</button>
+        <button id="draftTab" aria-pressed="false">正文草稿</button>
+      </div>
+      <section id="outlinePane" aria-label="本章细纲">
+        <div class="section-line"><h3>情节推进</h3><span id="sceneCount"></span></div>
+        <ol class="beats" id="beats"></ol>
+        <div class="thread-note"><i aria-hidden="true">↳</i><div><h3>接续线索</h3><p id="thread"></p></div></div>
+        <div class="actions"><button class="primary" id="startWriting">写正文 <b aria-hidden="true">↗</b></button></div>
+      </section>
+      <section id="draftPane" aria-label="正文草稿" hidden>
+        <div class="section-line"><label for="draft">章节正文</label><span id="wordCount"></span></div>
+        <textarea id="draft" placeholder="＜用户填写＞" spellcheck="false"></textarea>
+        <details class="reference"><summary>写作时对照本章细纲</summary><ol id="referenceList"></ol></details>
+        <div class="actions save-actions"><span id="saveStatus" role="status"></span><button class="primary" id="save" disabled>保存草稿</button></div>
+      </section>
+    </article>
+  </main>
+  <dialog id="archive" aria-labelledby="archiveTitle">
+    <div class="dialog-top"><h2 id="archiveTitle">故事资料</h2><button id="closeArchive" aria-label="关闭故事资料">×</button></div>
+    <p class="bookref">《雾港来信》</p>
+    <dl><dt>人物</dt><dd><strong>林泊</strong>港口报务员，负责核对夜班的无线电记录。</dd>
+    <dt>地点</dt><dd><strong>旧灯塔</strong>北堤尽头的退役灯塔，电台呼号已注销。</dd>
+    <dt>贯穿线索</dt><dd><strong>七分钟</strong>每逢退潮，港口记录里就会缺失七分钟。</dd></dl>
+  </dialog>
+</body>
+</html>
