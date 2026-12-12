@@ -1399,8 +1399,8 @@ def render_landing() -> str:
         <h1>写下一章<span aria-hidden="true">。</span></h1>
         <p>从一句灵感开始，或让未完的故事继续。</p>
         <div class="cluster">
-          <a class="btn btn-primary" href="/wizard?type=novel">{icon("chapters")}导入续写</a>
-          <a class="btn btn-secondary" href="/wizard?type=premise">{icon("continuation")}原创开书</a>
+          <a class="btn btn-primary" href="/wizard?type=novel">{icon("folio")}导入续写</a>
+          <a class="btn btn-secondary" href="/wizard?type=premise">{icon("brush")}原创开书</a>
         </div>
       </div>
       <img class="front-print" src="/static/crane.webp" width="1536" height="1024"

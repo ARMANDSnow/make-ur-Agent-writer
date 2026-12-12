@@ -127,42 +127,49 @@
   border: none;
   background: transparent;
   color: var(--muted);
-  cursor: pointer;
   font: inherit;
-  transition: color .16s ease, background-color .16s ease;
+  transition: color .16s ease;
 }
-.library-toolbar button:is(:enabled:hover, :focus-visible, [aria-pressed="true"]) { color: var(--accent); }
+.library-toolbar button:disabled { opacity: .55; }
 .library-modes button {
-  position: relative;
   padding-block: 18px;
   font-weight: 500;
   letter-spacing: .05em;
 }
-.library-modes button[aria-pressed="true"] { font-weight: 650; }
-.library-modes button[aria-pressed="true"]::after {
+
+/* The seal is slightly smaller than its 44px target. */
+.library-views button {
+  position: relative;
+  isolation: isolate;
+  border-radius: 50%;
+}
+.library-views button::after {
   content: "";
   position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
-  border-radius: 2px 2px 0 0;
-  background: currentColor;
+  inset: 3px;
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid transparent;
+  border-radius: 49% 51% 50% 48% / 52% 48% 51% 49%;
+  transition: background-color .16s ease, border-color .16s ease;
 }
-.library-views {
-  background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--line), var(--shadow-field);
-  border-radius: var(--radius-1);
-}
-.library-views button {
-  border: 3px solid transparent;
-  border-radius: var(--radius-1);
-  background-clip: padding-box;
-}
-.library-views button[aria-pressed="true"] {
+.library-views button:is(:enabled:hover, :focus-visible) { color: var(--accent-hover); }
+.library-views button:where(:enabled:hover, :focus-visible)::after {
+  border-color: var(--rule);
   background-color: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.library-views button[aria-pressed="true"] { color: var(--accent); }
+.library-views button[aria-pressed="true"]::after {
+  border-color: var(--accent);
+  background: radial-gradient(ellipse at 38% 30%, var(--surface), var(--accent-wash) 75%);
+}
+.library-views button:enabled:active::after {
+  border-color: var(--accent-hover);
+  box-shadow: var(--shadow-field);
 }
 @media (forced-colors: active) {
-  .library-views button[aria-pressed="true"] { border-color: Highlight; }
+  .library-views button[aria-pressed="false"]::after { display: none; }
+  .library-views button[aria-pressed="true"]::after { border: 2px solid Highlight; }
 }
 .library-search {
   position: relative;
@@ -274,7 +281,25 @@
   font-weight: 550;
   text-decoration: none;
 }
-.library-guided:is(:hover, :focus-visible) { text-decoration: underline; text-underline-offset: 4px; }
+.library-guided span, .overview-desk header .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  color: var(--accent);
+  transition: background-color .16s ease, box-shadow .16s ease, transform .18s ease;
+}
+.library-guided span { display: grid; place-items: center; line-height: 1; }
+.library-guided:is(:hover, :focus-visible), .overview-desk header .btn-ghost:is(:hover, :focus-visible) {
+  color: var(--accent-hover);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.library-guided:is(:hover, :focus-visible) span, .overview-desk header .btn-ghost:is(:hover, :focus-visible) .icon {
+  background: var(--accent-wash);
+  box-shadow: 0 0 0 3px var(--accent-wash);
+}
 .library-unknown { padding: 16px; border: 1px dashed var(--rule); border-radius: var(--radius-1); }
 .library-unknown h2 { overflow-wrap: anywhere; }
 .library-unknown p { color: var(--muted); }
@@ -319,8 +344,8 @@
     transform: translateY(-4px);
     box-shadow: 0 2px 3px #29241626, 3px 12px 18px -6px #29241642;
   }
-  .library-guided span { transition: transform .18s ease; }
   .library-guided:is(:hover, :focus-visible) span { transform: translate(2px, -2px); }
+  .overview-desk header .btn-ghost:is(:hover, :focus-visible) .icon { transform: translateX(2px); }
 }
 @media (max-width: 767px) {
   .library-toolbar {
@@ -444,8 +469,7 @@
   padding-bottom: 8px;
 }
 .overview-desk h2 { font: 700 21px/1.3 var(--font-serif); letter-spacing: .07em; margin: 0; }
-.overview-desk header .btn { padding-inline-end: 4px; }
-.overview-desk .icon { width: 16px; height: 16px; }
+.overview-desk header .btn-ghost { padding-inline-end: 5px; gap: 10px; }
 .overview-chapter, .overview-desk summary {
   min-height: 58px;
   cursor: pointer;

@@ -7,6 +7,8 @@ import subprocess
 import unittest
 from html.parser import HTMLParser
 from unittest import mock
+from urllib.parse import unquote
+from xml.etree import ElementTree
 
 from src.web import static, templates
 
@@ -68,6 +70,21 @@ class WebDesignSystemTests(unittest.TestCase):
         self.assertIn(".ui-novel) a:focus-visible,", css)
         self.assertNotIn(".ui-novel) .btn-primary {\n  background: var(--amber);", css)
 
+    def test_inline_control_artwork_is_self_contained_svg(self) -> None:
+        # A broken mask can erase the entire face of a title-page action.
+        css = static.CSS_BODY
+        svg_url = r'url\("data:image/svg\+xml,([^"]+)"\)'
+        self.assertRegex(css, r"\.front-copy \.btn[^{]+\{[^}]*\bmask:\s*" + svg_url)
+        for index, encoded in enumerate(re.findall(svg_url, css)):
+            with self.subTest(image=index):
+                svg = ElementTree.fromstring(unquote(encoded))
+                self.assertEqual(svg.tag, "{http://www.w3.org/2000/svg}svg")
+                self.assertTrue("viewBox" in svg.attrib or {"width", "height"} <= svg.attrib.keys())
+                for node in svg.iter():
+                    self.assertNotIn(node.tag.split("}")[-1], {"script", "foreignObject", "image"})
+                    for key in node.attrib:
+                        attr = key.split("}")[-1]
+                        self.assertFalse(attr.startswith("on") or attr == "href")
 
     def test_editor_reference_retries_then_keeps_the_current_chapter_only(self) -> None:
         # Exercise the shipped handlers against synthetic plan data, including an

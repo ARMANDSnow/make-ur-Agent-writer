@@ -134,3 +134,4 @@
 117. [Iteration 173 - 导入小说的长线确认与自动连写](./iteration_173_guided_continuation.md)
 118. [Iteration 174 - 小说创作工作台与阅读界面重构](./iteration_174_writing_studio.md)
 119. [Iteration 175 - 桌面写作界面装帧与控件细节](./iteration_175_desktop_details.md)
+120. [Iteration 176 - 创作按钮与书页工具](./iteration_176_action_details.md)

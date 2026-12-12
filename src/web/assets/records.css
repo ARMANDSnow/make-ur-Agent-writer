@@ -151,8 +151,40 @@ body[data-page="continue"] .page { max-width: 1150px; }
 [data-page="continue"] .flow-step .details-fold[open] { padding-bottom: 15px; }
 [data-page="continue"] .flow-step .details-fold[open] .form-grid { margin-block: 10px; }
 [data-page="continue"] .flow-step .details-fold small { display: block; }
-#write-preset-toggle .btn { background: var(--paper); min-width: 92px; }
-#write-preset-toggle .active { background: var(--accent-wash); }
+/* Keep the writing presets distinct from the metered action in this form. */
+#write-preset-toggle .btn {
+  min-width: 92px;
+  padding-inline: 8px;
+  gap: 11px;
+  border: 0;
+  letter-spacing: .06em;
+}
+#write-preset-toggle .btn::after {
+  content: "";
+  order: -1;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+  border: 1px solid var(--bronze);
+  border-radius: 2px;
+  transition: background-color .16s ease, border-color .16s ease;
+}
+#write-preset-toggle .btn:is(:enabled:hover, :focus-visible) { color: var(--accent-hover); }
+#write-preset-toggle .btn:where(:enabled:hover, :focus-visible)::after {
+  border-color: currentColor;
+  background: var(--accent-wash);
+}
+#write-preset-toggle .btn[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 650;
+  background: radial-gradient(ellipse closest-side, var(--accent-wash), transparent);
+}
+#write-preset-toggle .btn[aria-pressed="true"]::after {
+  border-color: currentColor;
+  background: currentColor;
+  box-shadow: inset 0 0 0 2px var(--surface);
+}
 [data-page="continue"] .continue-flow + .section { margin-left: 64px; }
 #recent-jobs .kv-list + .kv-list { border-top: 1px solid var(--line); padding-top: 15px; }
 
@@ -165,25 +197,22 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
   margin-top: -12px;
   border-bottom: 1px solid var(--edge);
 }
-.jobs-filter .btn {
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  margin-bottom: -1px;
-  padding: 0 1px 8px;
-  color: var(--muted);
-}
-.jobs-filter .btn:is(:hover, .active) { color: var(--accent); }
-.jobs-filter .btn.active { border-bottom-color: currentColor; }
+.jobs-filter { align-items: stretch; }
+.jobs-filter .btn { padding: 0 1px 8px; }
 .jobs-filter .btn span {
-  padding: 2px 5px;
-  min-width: 20px;
-  font: 12px/1.3 var(--font-mono);
-  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding-inline: 2px;
+  font: 12px/1.25 var(--font-mono);
+  border-radius: var(--radius-pill);
   background: var(--wash);
+  transition: background-color .16s ease;
 }
-.jobs-filter .active span { background: var(--accent-wash); }
+.jobs-filter .btn:is(:enabled:hover, :focus-visible, [aria-pressed="true"]) span {
+  background: var(--accent-wash);
+}
 #jobs-refresh[aria-busy="true"] .icon { display: none; }
 .job-record-list, .review-issue-list { margin-top: -28px; }
 .job-record-card {
@@ -325,13 +354,14 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
   [data-page="continue"] .flow-step .card-header { padding-left: 64px; display: grid; gap: 4px; }
   [data-page="continue"] .flow-step .step-mark { width: 34px; height: 34px; font-size: 18px; position: absolute; left: 16px; top: 8px; box-shadow: none; }
   [data-page="continue"] .flow-step .form-grid-2, [data-page="continue"] .continue-flow + .section .grid { grid-template-columns: minmax(0, 1fr); }
-  #write-preset-toggle .btn { min-width: 70px; flex: 1; }
+  #write-preset-toggle .btn { min-width: 70px; flex: 1; gap: 8px; }
   .jobs-filter { justify-content: space-between; gap: 2px; }
   .jobs-filter .btn { font-size: 13px; gap: 4px; }
   .job-record-card { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
   .job-record-main { padding-left: 0; }
   .job-record-main::before { display: none; }
   .job-record-action { grid-column: 2; grid-row: 1 / 3; max-width: 112px; }
+  .job-record-action .btn-paid { padding-inline: 12px; }
   .review-chapter header { gap: 8px; }
   .review-issue-card { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
   .review-issue-card .muted { grid-column: 1 / -1; }
@@ -370,4 +400,5 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
 @media (forced-colors: active) {
   .preference-checkbox input[role="switch"] { appearance: auto; }
   .preference-checkbox input::before { display: none; }
+  #write-preset-toggle .btn[aria-pressed="true"]::after { border: 5px solid Highlight; }
 }

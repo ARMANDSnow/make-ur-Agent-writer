@@ -152,57 +152,168 @@ summary::marker { color: var(--accent); }
   color: var(--ink);
   text-align: center;
   cursor: pointer;
-  transition: color .16s ease, background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+  transition: color .16s ease, background-color .16s ease, border-color .16s ease,
+    box-shadow .16s ease, transform .16s ease;
 }
+/* A vermilion print. Keep the clouds on the face, never clip the hit area or focus ring. */
 :where(.ui-public, .ui-novel) .btn-primary {
   background: var(--ui-primary-bg);
-  border-color: rgb(113 33 20 / 28%);
-  box-shadow: inset 0 1px rgb(255 255 255 / 17%), 0 2px 3px rgb(117 39 23 / 13%);
-  color: #fff;
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='42' fill='none' stroke='%23ffdc99' stroke-opacity='.25'%3E%3Cpath d='M75 7C51 6 64 26 46 26c-8 0-8-9-2-9 5 0 4 6 1 5M74 10c-18-1-8 20-28 20H28c-8 0-9 9-2 9 4 0 5-5 2-5M75 14C61 13 71 34 47 34H34m41-15c-9 1-3 19-28 19H33M16 34h-5m33-4c-9 0-13-12-4-16 6-3 13 1 12 6'/%3E%3C/svg%3E"),
+    linear-gradient(160deg, rgb(243 100 56 / 32%), transparent 56%, rgb(87 16 7 / 25%));
+  background-position: right -4px bottom -6px, center;
+  background-size: 59px auto, auto;
+  background-repeat: no-repeat;
+  border-color: #9c311f;
+  border-radius: 22px 8px 22px 8px;
+  padding-inline: 20px;
+  box-shadow: inset 0 0 0 2px #b53b27, inset 0 0 0 3px rgb(255 223 161 / 43%),
+    0 2px 1px -1px #7f3022, 0 4px 9px -4px rgb(124 47 29 / 38%);
+  color: #fffefa;
+  font-weight: 600;
 }
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+.btn-primary:where(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  background-color: var(--accent-hover);
   color: white;
-  box-shadow: inset 0 1px rgb(255 255 255 / 18%), 0 3px 9px -2px rgb(117 39 23 / 25%);
+  box-shadow: inset 0 0 0 2px #a33322, inset 0 0 0 3px rgb(255 223 161 / 66%),
+    0 2px 1px -1px #76271a, 0 6px 14px -5px rgb(124 47 29 / 45%);
 }
-.btn-secondary { background: var(--surface); border-color: var(--rule); }
-.btn-secondary:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); background: #fffaf5; }
-.btn-ghost { color: var(--muted); }
-.btn-ghost:hover:not(:disabled), .btn-icon:hover:not(:disabled) { color: var(--ink); background: var(--wash); }
+.btn-secondary {
+  border-radius: 7px 17px 7px 17px;
+  background: linear-gradient(160deg, var(--surface) 36%, transparent) var(--wash);
+  color: #344943;
+  border-color: #b7b4a0;
+  box-shadow: inset 0 0 0 2px var(--surface), 0 2px 3px -1px var(--shadow-ink);
+}
+.btn-secondary:where(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  color: var(--jade-strong);
+  border-color: var(--jade);
+  background-color: #dfebe1;
+  box-shadow: inset 0 0 0 2px #fffefa, 0 3px 6px -2px rgb(28 75 53 / 18%);
+}
+/* Repeated rows use a small circled arrow for links. Commands keep a full face. */
+:is(.job-record-action, .review-chapter header, .chapter-item-action, .search-hit) a.btn-secondary {
+  padding-inline: 8px 4px;
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--jade-strong);
+  box-shadow: none;
+  transform: none;
+}
+:is(.job-record-action, .review-chapter header, .chapter-item-action, .search-hit) a.btn-secondary::after {
+  content: "";
+  width: 26px;
+  height: 26px;
+  flex: none;
+  pointer-events: none;
+  border: 1px solid #c1c9bc;
+  border-radius: 50%;
+  background: var(--surface) center no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath fill='none' stroke='%23285345' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.4' d='M2 8h11M9 4l4 4-4 4'/%3E%3C/svg%3E");
+  transition: background-color .16s, border-color .16s;
+}
+:is(.job-record-action, .review-chapter header, .chapter-item-action, .search-hit) a.btn-secondary:is(:hover, :focus-visible)::after {
+  background-color: var(--jade-soft);
+  border-color: var(--jade);
+}
+.btn-ghost { color: var(--muted); border-radius: var(--radius-pill); }
+.btn-ghost:hover:not(:disabled, [aria-disabled=true]), .btn-icon:hover:not(:disabled, [aria-disabled=true]) {
+  color: var(--ink);
+  background-color: var(--wash);
+}
 :where(.ui-public, .ui-novel) .btn-paid {
   background: var(--ui-paid-bg);
-  border-color: #c29659;
-  color: #69380f;
+  background-image: linear-gradient(140deg, #fff5d9bd 8%, transparent 50%, #d194392b);
+  border: 1px solid #bd8b49;
+  border-radius: 7px 22px 22px 7px;
+  color: #643809;
+  box-shadow: inset 0 0 0 2px #fff3d4, 0 2px 1px -1px #ad7a37, 0 4px 8px -4px #6c410e35;
 }
-.btn-paid:hover:not(:disabled) { background: #f4d7a9; border-color: var(--amber); }
+.btn-paid:where(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  background-color: #f4d194;
+  border-color: #9e6320;
+  color: #522e09;
+  box-shadow: inset 0 0 0 2px #fff3d4, 0 2px 1px -1px #915b21, 0 5px 12px -4px #6c410e4a;
+}
 :where(.ui-public, .ui-novel) .btn-danger {
   background: var(--ui-danger-bg);
+  background-image: linear-gradient(135deg, #fffefaab, transparent);
   border-color: #c88e82;
   color: var(--sienna);
+  border-radius: 11px;
 }
-:where(.btn-secondary, .btn-paid, .btn-danger) {
-  box-shadow: inset 0 1px rgb(255 255 255 / 56%), 0 1px 2px rgb(53 41 18 / 6%);
+.btn-danger:where(:hover, :focus-visible):not(:disabled, [aria-disabled=true]) {
+  background-color: #f4d8d1;
+  border-color: var(--sienna);
 }
-.btn-danger:hover:not(:disabled) { background: #f4d8d1; border-color: var(--sienna); }
+/* The coin and the warning sign give the two confirmation types distinct silhouettes.
+   Both yield the leading slot to the busy indicator without changing label width. */
+.btn:is(.btn-paid, .btn-danger):not([aria-busy=true])::before {
+  content: "";
+  flex: 0 0 16px;
+  height: 16px;
+  background-position: center;
+  background-size: contain;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+.btn-paid:not([aria-busy=true])::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 18 18'%3E%3Ccircle cx='9' cy='9' r='8' stroke='%23955b1c' fill='%23f9df9e'/%3E%3Cpath d='M9 2.6a6.4 6.4 0 1 1 0 12.8 6.4 6.4 0 0 1 0-12.8M6.5 6.5v5h5v-5z' fill-rule='evenodd' fill='%23915b20'/%3E%3Cpath d='M9 4v1m0 8v1M4 9h1m8 0h1' stroke='%23ffedbe' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+.btn-danger:not([aria-busy=true])::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' fill='none' stroke='%2393332a' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M7.5 3q1.5-2.8 3 0l6 10.5q1 2-1.5 2H3q-2.5 0-1.5-2ZM9 7v3m0 2.5v.1'/%3E%3C/svg%3E");
+}
 :where(.ui-public, .ui-novel) .btn-icon {
   width: 44px;
   height: 44px;
   padding: 0;
+  border-radius: 50%;
 }
 .btn-sm { padding: 6px 12px; font-size: 13px; }
-.btn:active:not(:disabled) { transform: translateY(1px); }
-.btn:disabled, .btn[aria-disabled=true] { opacity: .55; cursor: not-allowed; box-shadow: none; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .btn:is(.btn-primary, .btn-secondary, .btn-paid):hover:not(:active, :disabled, [aria-disabled=true], [aria-busy=true]) {
+    transform: translateY(-1px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled, [aria-disabled=true], [aria-busy=true]) { transform: translateY(1px); }
+}
+.btn:is(.btn-primary, .btn-secondary, .btn-paid, .btn-danger):active:not(:disabled, [aria-disabled=true]) {
+  box-shadow: inset 0 2px 5px rgb(55 26 7 / 23%);
+}
+.btn:disabled, .btn[aria-disabled=true] { opacity: .58; cursor: not-allowed; box-shadow: none; }
+.btn[aria-busy=true] { cursor: progress; opacity: .85; }
+/* Refresh keeps its SVG in the DOM while loading. Swap it for one spinner. */
+#jobs-refresh[aria-busy=true] > .icon { display: none; }
+#jobs-refresh[aria-busy=true]::before { height: 20px; flex-basis: 20px; }
 .btn[aria-busy=true]::before {
   content: "";
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
   animation: ui-busy-spin .75s linear infinite;
 }
 @keyframes ui-busy-spin { to { transform: rotate(360deg); } }
+@media (forced-colors: active) {
+  .btn:is(.btn-primary, .btn-secondary, .btn-paid, .btn-danger) {
+    border-color: ButtonText;
+    background-image: none;
+  }
+  .btn:is(.btn-paid, .btn-danger):not([aria-busy=true])::before {
+    /* Keep both identifying marks legible in a system palette. */
+    forced-color-adjust: none;
+    background-color: white;
+    border-radius: 50%;
+  }
+  .btn:disabled, .btn[aria-disabled=true] {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
+}
 
 /* The public masthead becomes the book's navigation rail on workspace pages. */
 .app {
@@ -238,6 +349,7 @@ summary::marker { color: var(--accent); }
   font: 700 21px/1.3 var(--font-serif);
   letter-spacing: .04em;
 }
+.ui-public .home-btn { border-radius: var(--radius-1); }
 .ui-public .home-btn:hover { background: transparent; color: var(--accent); }
 .breadcrumb {
   display: flex;
@@ -280,31 +392,69 @@ summary::marker { color: var(--accent); }
 .topbar-actions { display: flex; align-items: center; gap: 6px; }
 .topbar-actions .btn { padding-inline: 12px; flex: none; }
 .topbar-actions .icon { width: 18px; height: 18px; }
+/* Set the plus into its own round seal on both creation links. */
+:is(.topbar-actions, .library-header) .btn-primary {
+  padding-inline: 10px 21px;
+  gap: 9px;
+  border-radius: 24px 8px 24px 24px;
+}
+:is(.topbar-actions, .library-header) .btn-primary .icon {
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 50%;
+  color: var(--accent);
+  background-color: #fff2d9;
+  stroke-width: 2.1;
+}
+/* Making a new book is secondary when another page has the main action. */
+.topbar .btn-primary {
+  color: var(--accent);
+  background: linear-gradient(120deg, var(--surface), transparent) #fff2e9;
+  border-color: #d6a593;
+  box-shadow: inset 0 0 0 2px var(--surface), 0 2px 3px -2px var(--shadow-ink);
+}
+.topbar .btn-primary .icon { background: var(--accent); color: var(--surface); }
+.topbar .btn-primary:is(:hover, :focus-visible) {
+  background-color: #f8dfce;
+  border-color: var(--accent);
+  color: var(--accent-hover);
+}
+.topbar-actions .btn-ghost:is(:hover, :focus-visible) {
+  background-color: #f2ede2;
+  color: var(--accent-hover);
+}
 .jump-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 0 10px 0 13px;
-  border-radius: var(--radius-1);
+  padding: 0 9px 0 15px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--line);
-  background: var(--paper);
+  background: linear-gradient(175deg, #f4f0e6, transparent 75%) var(--surface);
+  box-shadow: var(--shadow-field);
   font-size: 14px;
   color: var(--muted);
   white-space: nowrap;
   transition: border-color .16s ease, background-color .16s ease;
 }
-.jump-toggle:hover { color: var(--accent); border-color: var(--rule); background: var(--surface); }
-.jump-toggle .icon { width: 18px; height: 18px; }
+.jump-toggle:is(:hover, :focus-visible) { color: var(--accent); border-color: var(--bronze); background-color: #fff8e9; }
+.jump-toggle .icon { width: 18px; height: 18px; color: var(--ink); }
 .jump-toggle kbd {
   min-width: 37px;
-  font: 500 12px/1.65 var(--font-sans);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  box-shadow: 0 1px var(--line);
-  padding-inline: 5px;
+  font: 500 12px/1.9 var(--font-sans);
+  border: 1px solid #d5ccb9;
+  border-radius: 6px 13px 13px 6px;
+  box-shadow: 0 1px #d5ccb9, 0 2px 3px var(--shadow-ink);
+  padding-inline: 7px 9px;
   color: var(--muted);
   background: var(--surface);
+}
+.jump-toggle:active kbd { box-shadow: var(--shadow-field); color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .topbar-actions a[href="/settings"] .icon { transition: transform .28s ease; }
+  .topbar-actions a[href="/settings"]:hover .icon { transform: rotate(30deg); }
 }
 @media (min-width: 1200px) {
   .jump-toggle kbd { margin-left: 20px; }
@@ -590,7 +740,44 @@ summary::marker { color: var(--accent); }
 .field-label { font-weight: 550; }
 .form-grid > *, .form-grid-2 > * { min-width: 0; }
 .filter-toggle { display: flex; flex-wrap: wrap; gap: 5px; }
-.filter-toggle .btn.active { background: var(--accent-wash); color: var(--accent); border-color: #d6a899; }
+
+/* Shelf, chapter source and task filters sit on the same rule. Only the
+   selected item carries the diamond. A border keeps it in forced colors. */
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button {
+  position: relative;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  border-bottom: 1px solid currentColor;
+  pointer-events: none;
+  transform: scaleX(0);
+  transition: transform .16s ease;
+}
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button:is(:enabled:hover, :focus-visible) {
+  color: var(--accent-hover);
+  background: transparent;
+  transform: none;
+}
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button:where(:enabled:hover, :focus-visible)::after {
+  transform: scaleX(.5);
+}
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 650;
+}
+:is(.library-modes, .chapters-filter .filter-toggle, .jobs-filter) > button[aria-pressed="true"]::after {
+  bottom: -4px;
+  border-bottom-width: 7px;
+  transform: scaleX(1);
+  clip-path: polygon(0 3px, calc(50% - 4px) 3px, 50% 0, calc(50% + 4px) 3px, 100% 3px,
+    100% 4px, calc(50% + 4px) 4px, 50% 100%, calc(50% - 4px) 4px, 0 4px);
+}
 .tab { min-height: 44px; flex: none; }
 .form-grid{ display: grid; gap: var(--space-3) var(--space-4); grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .form-grid-2{ display: grid; gap: var(--space-3) var(--space-4); grid-template-columns: repeat(2, minmax(0, 1fr)); }
