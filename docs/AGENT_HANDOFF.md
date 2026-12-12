@@ -6,12 +6,12 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 173 / 2026-12-12 |
-| Accepted implementation commit | `0590cc97b73678a35661a225f21725f0de8f0ef7` |
-| Active iteration | none（iter173 已收官） |
+| 更新时间 | iter 174 / 2026-12-12 |
+| Accepted implementation commit | `cdbed88c7445fa3e70b32cc2ffdf3e1641c26043` |
+| Active iteration | none（iter174 已收官） |
 | 产品主线 | 小说原创与导入续写。导入后默认选起点、确认长线、自动连写。保留分步工作台、CLI、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
-| GitHub | 本地 main 已提交，未推送，待用户验收 |
+| GitHub | [PR #4](https://github.com/ARMANDSnow/make-ur-Agent-writer/pull/4) 已合入 main（`b7dbc99`）。本轮在本地 `codex/iter174-writing-studio`，未推送 |
 
 ## Capability Map
 
@@ -22,7 +22,7 @@
 | 创作模式 | `workspace.json` schema v2 权威 `creation_mode`；原创/续写同源投影 | legacy 只读推断；损坏/未知 metadata fail-closed |
 | 失败恢复 | 动态步骤安全中文、strict-approved 完成态、exact `retry_exhausted` / 完整软性 `external_review_reject` 受控恢复、当前稿审核后的 lint 失败归档与记忆恢复 | lost/unknown/`submission_unknown` 和一般失败不自动重提 |
 | 长跑 | write-book、drive-book、supervisor、heartbeat/watchdog、预算、写锁、按全书进度补计划、逐章伏笔门禁 | 此前已用真模型验证 3 章，10–20 章真模型长跑尚未执行 |
-| Web | 自动续写、四阶段工作台、编辑、恢复、搜索、版本与创作数据，支持桌面和手机 | 已有设定、旧缓存或稿件的作品从分步工作台继续 |
+| Web | 封面书架、灵感签、快捷跳转、书签选章、四阶段工作台、专注阅读、对照细纲改稿、任务与检查 | 桌面优先。已有设定、旧缓存或稿件的作品从分步工作台继续 |
 | 自动续写 | 最近 10 章加定向回查至多 4 章，作者确认长线，按最多 3 章滚动细化。重大分歧写前暂停，选方案或自填后续写 | 默认授权 5 章，单次 1–200 章，累计最多 2,000 章。整理与连写分别有请求数和时限 |
 | 用量 | 自动续写按本书、模型和 API 返回累计输入、缓存与输出，按本地单价估算费用，美元兑人民币按 6.7 换算 | 无需设置总金额。缺单价、结果或计量不明时停止。分步工作台与 CLI 保留原预算规则 |
 | 安全边界 | mutation policy/intent、typed metadata-only provider failure、bounded no-follow JSONL、逐章 strict freshness、冻结计费 scope | 遥测/定价不可用时 fail-closed；`submission_unknown` 无自动出边 |
@@ -30,9 +30,9 @@
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `0590cc9` 上通过 schema v3 / `canonical-novel-mock-offline`，2029 tests / 15 steps / 91 秒，run `e424f43e36b642b1b552259ac83ee1d9`，`tracked_scope_clean=true`。
-- **最近本地端到端（`local-e2e`）**　[iter173](iterations/iteration_173_guided_continuation.md) 用合成小说在桌面与手机视口验证导入、回查、长线修改、连写、重大选择、取消恢复、显式接管和双币种用量。另完成离线 20 章跨批次模拟与三次分歧恢复。
-- **最近真实模型验证（`provider-validated`）**　[iter170](iterations/iteration_170_novel_end_to_end_reliability.md)（`5882a33`）在全新工作区完成有界 3 章续写、严格外审、跨章记忆与取消/超时恢复，完成范围再次续写零模型调用。该证据不覆盖新 Web 自动续写。
+- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `cdbed88` 上通过 schema v3 / `canonical-novel-mock-offline`，2047 tests / 15 steps / 93 秒，run `bd701becc65343ae948e34e35d6acc2e`，`tracked_scope_clean=true`。
+- **最近本地端到端（`local-e2e`）**　[iter174](iterations/iteration_174_writing_studio.md) 在隔离的本地模拟服务上覆盖 18 页、9 个视口。验证原创、导入、回查和连写、阅读与对照改稿、键盘跳转、取消和恢复。另模拟延迟、部分保存、断线和错配任务。
+- **最近真实模型验证（`provider-validated`，限单章）**　经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
 
 ## Retained Working Memory
 
@@ -62,10 +62,10 @@
 ### 4. Web 与并发边界
 
 - 保存只确认实际提交的字段值及 DOM 身份；保存中新增输入仍 dirty，异步刷新拒绝过期响应。
-- dirty 与 active job 为有序守门：同 workspace 先处理 dirty，离开/切书才处理 active job。
+- 先处理未保存的编辑，仅离开或切书时再检查活动任务。选择放弃后仍可在任务提示中取消离开，最终离开前保留编辑标记。
 - hydration、任务或 metadata 未知时禁用 mutation；lost/404/坏状态停止轮询且零重提。
 - 文件 identity 检查覆盖实际写入窗口；回收站破坏性操作使用锁、nofollow parent fd、inode 二次匹配与 dir-fd。
-- 日志与 preflight 仅通过共享 bounded reader 读取（dir-fd/no-follow、regular-file、读前后 pathname 一致性及行/累计/深度上限），任一失败降级为空。
+- 日志与 preflight 应复用有界读取器，检查目录、文件类型和路径一致性。创作数据的旧聚合路径仍需单独收敛。
 
 ### 5. 小说工作区与迭代门禁
 
@@ -84,12 +84,13 @@
 2. iter168 旧 entity graph 请求仍为 `submission_unknown`，无权威对账不得重提；iter170 全新工作区真实 3 章通过，10–20 章长跑仍未验证。
 3. 自动续写的回查依赖关键词，可能漏掉早期伏笔。真模型的分歧识别、长篇连贯性和 API 计量与账单差异待验证。Web 限本机个人使用，未做公网认证、多租户隔离或服务级 SLA。
 4. provider 忽略输出 token 上限，严格费用边界未验证；评审临界评分波动可触发整章重生成；另有评审/分块进度、确认框章节范围、rolling 坏条目/较早缺口待办，以及一次未复现的工作台状态读取失败后锁定。
+5. 文字检查未覆盖章节目标上限与道具交接一致性。`insights.py` 仍直接读取日志、返回模型标识，前端隐藏无法替代接口过滤。
 
 ## Next Candidates
 
 1. 先寻找不产生新提交的 provider inspect/reconciliation 证据处理 iter168 entity graph unknown；若上游不提供查询，保持 `safe-blocked`，仅在用户再次授权后开全新 synthetic 链。
 2. 仅在用户逐次明确授权后，用真模型和全新合成作品验证自动续写短程流程，关注起点、分歧时机与用量对账。随后改善评审稳定性、长阶段进度，再验证跨窗口真实长跑。
-3. 随标准验收持续检查当前小说产品的依赖边界。
+3. 以合成样本补齐篇幅上限、道具交接和人物承诺的一致性评测。单独审计创作数据的日志读取与字段过滤。
 
 ## Recovery Commands
 
@@ -121,4 +122,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-12 [iter173](iterations/iteration_173_guided_continuation.md) 将本地 Web 导入后的默认入口改为自动续写。保留旧作品、分步创作与原创路径。操作与用量说明见[上手指南](product/GETTING_STARTED.md)。
+2026-12-12 [iter174](iterations/iteration_174_writing_studio.md) 重构桌面写作界面。首页可继续最近作品，导入后拖动书签选择起点。按 `⌘ K` 或 `Ctrl K` 切换作品和页面，编辑时可并排看细纲。详见[上手指南](product/GETTING_STARTED.md)。
