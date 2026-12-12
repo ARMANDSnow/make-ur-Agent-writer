@@ -6,18 +6,21 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..run_params import MAX_MODEL_REQUESTS_PER_JOB
+from .. import continuation
 
 
 @dataclass(frozen=True)
 class StepLimits:
     requests: int
-    budget_cny: float
+    budget_cny: float | None
     minutes: float
     max_budget_cny: float | None = None
 
 
 # Each entry belongs to a model-backed step. All other steps are local.
 MODEL_STEPS = {
+    continuation.PREPARE: StepLimits(64, None, 60),
+    continuation.WRITE: StepLimits(MAX_MODEL_REQUESTS_PER_JOB, None, 120),
     "extract": StepLimits(10, 3, 15),
     "compress": StepLimits(10, 3, 15),
     "bootstrap": StepLimits(10, 3, 15),
@@ -43,17 +46,18 @@ def default_model_request_limit(step: str, chapters: int = 1) -> int | None:
     return limits.requests
 
 
-def default_novel_execution_limits(step: str) -> tuple[float, float] | None:
+def default_novel_execution_limits(step: str) -> tuple[float | None, float] | None:
     limits = MODEL_STEPS.get(step)
     return (limits.budget_cny, limits.minutes) if limits else None
 
 
-def max_novel_execution_limits(step: str) -> tuple[float, float] | None:
+def max_novel_execution_limits(step: str) -> tuple[float | None, float] | None:
     limits = MODEL_STEPS.get(step)
     return (limits.max_budget_cny or limits.budget_cny, limits.minutes) if limits else None
 
 
 _START_GATED = {
+    *continuation.STEPS,
     "extract", "compress", "bootstrap", "apply-bootstrap", "debate",
     "plan-chapters", "write-book", "review-chapter", "draft-once-dev", "rebuild-for-start",
 }
@@ -71,9 +75,11 @@ def bind_creation_mode(
     """Resolve mode-dependent options before a job can reserve a workspace."""
     if requires_start and step in {"prepare-greenfield", "auto-pipeline-greenfield", "expand-premise"}:
         raise CreationModeConflict("continuation_requires_start_point", "导入续写作品不能运行原创开书步骤；请先选择续写起点。")
-    if not requires_start and step in {"prepare-import", "rebuild-for-start"}:
+    if not requires_start and step in {"prepare-import", "rebuild-for-start", *continuation.STEPS}:
         raise CreationModeConflict("greenfield_has_no_import_start", "原创作品没有原作续写起点，不能运行导入续写步骤。")
-    if requires_start and not has_start and step in _START_GATED:
+    selection = params.get("request", params) if step == continuation.PREPARE else {}
+    selects_start = isinstance(selection, dict) and bool(selection.get("cut"))
+    if requires_start and not has_start and not selects_start and step in _START_GATED:
         raise CreationModeConflict("start_point_required", "导入续写作品需要先选择续写起点；当前没有启动任务。")
     if step in {"plan-chapters", "write-book"}:
         if params.get("require_start_point", requires_start) is not requires_start:

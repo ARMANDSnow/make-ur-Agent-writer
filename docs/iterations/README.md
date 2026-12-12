@@ -131,3 +131,4 @@
 114. [Iteration 170 - 小说真实续写与长流程可靠性修复](./iteration_170_novel_end_to_end_reliability.md)
 115. [Iteration 171 - 小说 SOP、命令与创作工作台重构](./iteration_171_novel_workflow_refactor.md)
 116. [Iteration 172 - 退役短剧入口与 Aeloon 专用集成](./iteration_172_retire_modules.md)
+117. [Iteration 173 - 导入小说的长线确认与自动连写](./iteration_173_guided_continuation.md)

@@ -146,6 +146,7 @@ def _render_shell(
 
 _WORKSPACE_SECTIONS: Sequence[tuple[str, str, str]] = (
     ("overview", "作品概览", ""),
+    ("continuation", "自动续写", "continuation"),
     ("workbench", "创作工作台", "workbench"),
     ("continue", "批量续写", "continue"),
     ("plan", "故事规划", "plan"),
@@ -176,8 +177,12 @@ def _sidebar(workspaces: Iterable[str], active_workspace: str = "", active_secti
     work_html = "\n".join(items) if items else '<p class="muted" style="padding:0 8px">尚无作品</p>'
     sections_html = ""
     if active_workspace:
+        from . import workspace_meta
+        guided = workspace_meta.read(active_workspace).get("creation_mode") == "continuation"
         section_items = []
         for key, label, suffix in _WORKSPACE_SECTIONS:
+            if key == "continuation" and not guided:
+                continue
             href = f"/w/{escape(active_workspace)}/{suffix}" if suffix else f"/w/{escape(active_workspace)}/"
             if key == active_section:
                 section_items.append(
@@ -427,6 +432,48 @@ def _novel_overview_main(name: str) -> str:
 # ---------------------------------------------------------------------------
 # Page: continue (cockpit)
 # ---------------------------------------------------------------------------
+
+
+def render_guided_continuation(name: str, workspaces: Iterable[str]) -> str:
+    base = f"/w/{escape(name)}"
+    main = f"""
+    <header class="page-header">
+      <div class="titles"><h1>自动续写</h1>
+        <p class="muted">你定主线和结局。AI 逐章写作、审稿，遇到重要转折再请你决定。</p>
+      </div>
+      <a class="btn btn-ghost btn-sm" href="{base}/workbench">分步创作</a>
+    </header>
+    <ol id="arc-steps" aria-label="续写步骤">
+      <li>选择起点</li><li>确认走向</li><li>连写与审稿</li>
+    </ol>
+    <div class="arc-desk">
+      <div class="stack">
+        <section id="arc-main" class="card"><div class="card-body" role="status">正在读取作品…</div></section>
+        <div id="arc-message" role="alert"></div>
+        <section id="arc-history" class="stack" aria-label="已写章节"></section>
+      </div>
+      <aside class="stack" aria-label="本书续写资料">
+        <section class="card">
+          <div class="card-header"><h2 class="ornament">模型用量</h2>
+            <select id="arc-currency" aria-label="费用币种"><option value="cny">人民币</option><option value="usd">美元</option></select>
+          </div>
+          <div class="card-body">
+            <div id="arc-usage"><p class="muted">等待用量数据…</p></div>
+            <p class="arc-note">本书自动续写累计，按每次 API 返回更新。费用按模型单价估算，1 美元折合 6.7 元。</p>
+          </div>
+        </section>
+        <section id="arc-source" class="card" hidden></section>
+        <section id="arc-reference" class="card" hidden></section>
+        <div class="cluster"><a href="{base}/chapters">章节列表</a><a href="{base}/jobs">任务记录</a></div>
+      </aside>
+    </div>"""
+    return _render_shell(
+        title=f"{name} · 自动续写", page_kind="continuation", main_html=main,
+        breadcrumb_html=_crumbs([("书架", "/library"), (name, base + "/"), ("自动续写", None)]),
+        topbar_actions_html=_topbar_actions(),
+        sidebar_html=_sidebar(workspaces, active_workspace=name, active_section="continuation"),
+        workspace=name,
+    )
 
 
 def render_workspace_continue(name: str, workspaces: Iterable[str]) -> str:

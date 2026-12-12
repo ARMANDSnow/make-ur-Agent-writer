@@ -426,6 +426,7 @@ def extract_all(
     no_chunk: bool = False,
     per_chapter_attempts: Optional[int] = None,
     progress_cb: Optional[Callable[[str, float], None]] = None,
+    fresh_context: bool = False,
 ) -> List[Dict[str, Any]]:
     ensure_dir(_extracted_dir())
     ensure_dir(_rolling_dir())
@@ -441,7 +442,11 @@ def extract_all(
     # file closes on cancellation, model failure and normal completion.
     with tempfile.TemporaryFile(mode="w+b") as snapshot:
         offsets = _snapshot_chapters(manifest, snapshot, force=force)
-        initial_rolling = {volume_id: _load_rolling_state(volume_id)
+        # A targeted look-back must never seed an earlier chapter with the
+        # future summaries left by the just-completed recent window.
+        initial_rolling = {volume_id: (
+                               {"previous_summaries": [], "previous_chapter_ids": [], "volume_summary": ""}
+                               if fresh_context else _load_rolling_state(volume_id))
                            for volume_id in dict.fromkeys(entry["volume_id"] for entry in manifest)}
         return _extract_prepared_batch(
             manifest, snapshot, offsets, initial_rolling, force=force, raise_on_failure=raise_on_failure,

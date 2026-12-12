@@ -11,6 +11,11 @@ INVALID_TIER = "invalid WRITE_REVIEW_TIER; expected one of: high, low, mid"
 
 
 def _validated_run_params(step: str, params: Dict[str, Any]) -> Tuple[Optional[str], Dict[str, Any]]:
+    if step in job_policy.continuation.STEPS:
+        try:
+            return None, job_policy.continuation.validate_request(step, params).model_dump()
+        except (ValueError, TypeError):
+            return "invalid continuation request", {}
     # iter060 (Codex B): timeout_minutes applies to every step (jobs._timeout_deadline
     # reads it off the job params), but only write-book/plan-chapters ran any
     # param validation — so a non-finite/negative timeout slipped through on

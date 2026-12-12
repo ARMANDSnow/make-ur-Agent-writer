@@ -84,6 +84,7 @@
     if (pageKind === "index") return initIndex();
     if (pageKind === "trash") return initTrash();
     if (pageKind === "workspace_overview") return initWorkspaceOverview();
+    if (pageKind === "continuation") return initGuidedContinuation();
     if (pageKind === "continue") return initContinue();
     if (pageKind === "workbench") return initWorkbench();
     if (pageKind === "chapters") return initChapters();

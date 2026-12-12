@@ -50,6 +50,7 @@ from ..debater import run_debate
 from ..extractor import ExtractionBatchFailure, extract_all
 from ..pipeline_progress import PipelineProgress
 from ..plot_planner import OutlineStale, generate_chapter_plan
+from .. import continuation
 from ..safe_errors import exception_projection
 from ..paid_recovery_states import (
     TEXT_ATTEMPT_STATUSES,
@@ -109,6 +110,8 @@ class JobPersistenceError(RuntimeError):
 
 class JobTimeout(JobCancelled):
     """Raised when a job crosses its cooperative timeout deadline."""
+
+    reason = "job_timeout"
 
 
 def _now() -> float:
@@ -318,6 +321,7 @@ _PUBLIC_FAILURE_REASONS = frozenset(
 )
 _PUBLIC_CURRENT_STEP_EXACT = frozenset(
     {
+        "direction", "turn-check", "extract:backfill", "extract:search",
         "expand", "normalize", "split", "extract", "compress", "bootstrap",
         "apply-bootstrap", "debate", "debate-decisions", "debate-ballot",
         "debate-outline", "plan", "plan-chapters", "write", "review", "polish",
@@ -1598,6 +1602,8 @@ def _step_draft_once_dev(params: Dict[str, Any], progress_cb: Callable[[str, flo
 
     try:
         with acquire_write_lock(source="web-draft-once-dev"):
+            if continuation.needs_decision():
+                raise BookRunBlocked("story_decision_required")
             return write_chapters(
                 chapters=int(params.get("chapters", 1)),
                 force=bool(params.get("force", False)),
@@ -2257,6 +2263,8 @@ STEP_HANDLERS: Dict[str, Callable[[Dict[str, Any], Callable[[str, float], None]]
     "prepare-import": _step_prepare_import,
     "prepare-greenfield": _step_prepare_greenfield,
     "rebuild-for-start": _step_rebuild_for_start,
+    continuation.PREPARE: lambda params, progress: continuation.run(continuation.PREPARE, params, progress),
+    continuation.WRITE: lambda params, progress: continuation.run(continuation.WRITE, params, progress),
     "expand-premise": _step_expand_premise,
     "extract-style": _step_extract_style,
 }
@@ -2376,12 +2384,14 @@ def _worker(job_id: str, expected_identity: Any = None) -> None:
                 llm_budget_limit_scope(
                     params.get("budget_cny"),
                     _known_job_cost,
-                    required=model_step,
+                    required=model_step and step not in continuation.STEPS,
                     require_known_pricing=model_step,
                 ),
             ):
                 _check_cancelled(job_id, deadline, timeout_minutes)
                 execution_params = params
+                if step in continuation.STEPS:
+                    execution_params = params["request"]
                 if params.get("expected_recovery_fingerprint"):
                     execution_params = dict(params)
                     # Worker identity is intentionally in-memory only.  It is
@@ -2613,6 +2623,8 @@ def _summarize_result(step: str, result: Any) -> Any:
             "extracted": len(extract_part) if isinstance(extract_part, list) else None,
             "applied": sorted(applied.keys()) if isinstance(applied, dict) else None,
         }
+    if step in continuation.STEPS and isinstance(result, dict):
+        return {k: result[k] for k in ("status", "reason", "chapters_written") if k in result}
     if step == "rebuild-for-start" and isinstance(result, dict):
         blocked = result.get("blocked") or []
         window_ids = result.get("window_chapter_ids")
@@ -2649,6 +2661,11 @@ def start_job(workspace: str, step: str, params: Optional[Dict[str, Any]] = None
     params = dict(params or {})
     if not is_known_step(step):
         raise ValueError(f"unknown step: {step}")
+    if step in continuation.STEPS:
+        limits = MODEL_STEPS[step]
+        request = continuation.validate_request(step, params)
+        params = {"request": request.model_dump(), "max_model_requests": limits.requests,
+                  "timeout_minutes": limits.minutes}
     model_configs: Dict[str, Dict[str, Any]] | None = None
     if step in MODEL_STEPS:
         from ..config import get_model_config

@@ -84,6 +84,15 @@
       year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
     }).format(date);
   }
+  function guidedStage(w) {
+    if (w.error || w.creation_mode !== "continuation") return "";
+    const names = {
+      fresh: "待整理前情", running: "查看生成进度", ready: "待确认走向", choice: "待决定剧情",
+      paused: "连写已暂停", review: "待复核正文", done: "本次连写完成", unknown: "待核对任务",
+      changed: "创作内容已变更", recheck: "待重新检查剧情", model_changed: "待核对模型配置",
+    };
+    return Object.prototype.hasOwnProperty.call(names, w.guided) ? names[w.guided] : "";
+  }
   function renderWorkspaceCard(w) {
     const name = '<h2>' + escapeHtml(w.name) + '</h2>';
     if (w.type !== "novel") {
@@ -97,8 +106,9 @@
       start: "选择续写起点", prepare: "准备设定", outline: "生成大纲",
       plan: "生成细纲", write: "撰写正文", done: "已完成",
     };
-    const stage = !w.error && Object.prototype.hasOwnProperty.call(stages, w.workbench_stage)
-      ? stages[w.workbench_stage] : "待确认";
+    const guided = guidedStage(w);
+    const stage = guided || (!w.error && Object.prototype.hasOwnProperty.call(stages, w.workbench_stage)
+      ? stages[w.workbench_stage] : "待确认");
     const chapters = !w.error && Number.isSafeInteger(w.draft_count) && w.draft_count >= 0
       ? w.draft_count + " 章" : "待确认";
     const url = "/w/" + encodeURIComponent(w.name) + "/";
@@ -108,7 +118,10 @@
       '<div><dt>创作阶段</dt><dd>' + stage + '</dd></div>' +
       '<div><dt>正文草稿</dt><dd>' + chapters + '</dd></div>' +
       '<div><dt>最近更新</dt><dd>' + escapeHtml(publicDateLabel(w.updated_at)) + '</dd></div></dl>' +
-      '<div class="cluster public-work-actions"><a class="btn btn-primary" href="' + url + '">打开作品</a></div></article>';
+      '<div class="cluster public-work-actions">' +
+      (guided ? '<a class="btn btn-primary" href="' + url + 'continuation">进入自动续写</a>' +
+        '<a class="btn btn-ghost" href="' + url + '">作品概览</a>' :
+        '<a class="btn btn-primary" href="' + url + '">打开作品</a>') + '</div></article>';
   }
   // ===== page: workspace overview =========================================
   let overviewCreationMode = "continuation";
@@ -233,6 +246,10 @@
       } else {
         hint = blockers.length ? readinessReasonText(blockers[0]) : "存在阻断项，需先处理。";
         cta = '<a class="btn btn-primary" href="/w/' + encodeURIComponent(ws) + '/workbench">进入创作工作台</a>';
+      }
+      if (!greenfield && !uncertain && item.guided !== "manual" && (guidedStage(item) || stage === "start" || stage === "prepare")) {
+        hint = guidedStage(item) || "从原作选定起点，确认故事走向后自动连写。";
+        cta = '<a class="btn btn-primary" href="' + wsHref("/continuation") + '">进入自动续写</a>';
       }
       nextAction.innerHTML =
         '<h2>' + escapeHtml(hint) + '</h2>' +

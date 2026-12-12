@@ -18,7 +18,7 @@
     },
     succeeded: {
       title: "导入完成",
-      hint: "下一步可以设置起点、查看章节，或进入续写入口。",
+      hint: "选择从哪一章之后接着写，先看故事走向。",
     },
     failed: {
       title: "任务未完成",
@@ -341,9 +341,9 @@
         (cancelRequestedJobs.has(jobId) ? " disabled" : "") + ">取消任务</button>";
     } else if (group === "succeeded") {
       buttons =
-        '<a class="btn btn-primary" href="' + continueHref + '">设置起点</a>' +
+        '<a class="btn btn-primary" href="' + workspaceHref + 'continuation">选择起点并拟走向</a>' +
         '<a class="btn btn-secondary" href="' + chaptersHref + '">查看章节</a>' +
-        '<a class="btn btn-secondary" href="' + continueHref + '">开始续写</a>';
+        '<a class="btn btn-secondary" href="' + continueHref + '">分步续写</a>';
     } else if (group === "aborted") {
       buttons =
         '<a class="btn btn-primary" href="/wizard">重新开始</a>' +

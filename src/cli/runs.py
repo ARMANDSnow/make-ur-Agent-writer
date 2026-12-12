@@ -155,12 +155,15 @@ def write_readiness_command(args: Namespace) -> None:
 def run_all_command(args: Namespace) -> None:
     from src.chapter_splitter import split_all
     from src.compressor import compress_all
+    from src.continuation import needs_decision
     from src.debater import run_debate
     from src.extractor import extract_all
     from src.text_normalizer import normalize_all
     from src.writer import write_chapters
 
     with write_lock("cli-run-all"):
+        if needs_decision():
+            raise SystemExit("story_decision_required")
         normalize_all()
         split_all()
         extract_all(volume="all", limit=args.extract_limit, force=args.force)

@@ -218,6 +218,10 @@ def run_auto_pipeline(
         raise AutoPipelineInputError(error)
 
     with acquire_write_lock(source="auto-pipeline"):
+        from .continuation import needs_decision
+
+        if needs_decision():
+            raise AutoPipelineInputError("story_decision_required")
         if "start_point_missing" in start_point.enforce_consistency(require_start_point=require_start_point):
             raise AutoPipelineInputError("start point is required before auto-pipeline; run set-start-point first")
         return _run_auto_pipeline_unlocked(
@@ -362,6 +366,7 @@ def rebuild_for_start(
     apply: bool = True,
     progress_cb: Optional[ProgressCallback] = None,
     budget_check: Optional[Callable[[], None]] = None,
+    read_window: Optional[Callable[[set, Callable], list]] = None,
 ) -> Dict[str, Any]:
     """iter 054b: one-shot 底座 rebuild after set-start-point moves the start.
 
@@ -405,7 +410,7 @@ def rebuild_for_start(
     # untouched when merely moving the continuation start point.
     from .persona_loader import load_personas
 
-    needs_personas = load_personas() is None
+    needs_personas = read_window is not None or load_personas() is None
     labels = ["extract", "compress"]
     if needs_personas:
         labels.append("bootstrap-personas")
@@ -421,7 +426,7 @@ def rebuild_for_start(
     # iter054c: abort loudly if any window chapter fails to extract (e.g. relay
     # outage) rather than bootstrap a base on a silently-degraded set. Chapters
     # that did extract persist on disk, so a re-run resumes only the failures.
-    steps["extract"] = extract_all(
+    steps["extract"] = read_window(window_ids, progress.within("extract")) if read_window else extract_all(
         volume="all", force=reextract, chapter_ids=window_ids, raise_on_failure=True,
         no_chunk=no_chunk, progress_cb=progress.within("extract"),
     )
@@ -430,16 +435,19 @@ def rebuild_for_start(
     if budget_check is not None:
         budget_check()
     progress.begin("compress")
-    steps["compress"] = compress_all(progress_cb=progress.within("compress"))
+    # A selective reading must be carried through all downstream prompts.
+    # Reopening the full corpus here would invalidate the coverage shown to the author.
+    selection = {"selected": steps["extract"]} if read_window else {}
+    steps["compress"] = compress_all(progress_cb=progress.within("compress"), **selection)
     if budget_check is not None:
         budget_check()
     if needs_personas:
         progress.begin("bootstrap-personas")
-        steps["bootstrap_personas"] = bootstrap_personas(force=True)
+        steps["bootstrap_personas"] = bootstrap_personas(force=True, **selection)
         if budget_check is not None:
             budget_check()
     progress.begin("bootstrap-graph")
-    steps["bootstrap_graph"] = bootstrap_entity_graph(force=True)
+    steps["bootstrap_graph"] = bootstrap_entity_graph(force=True, **selection)
     if budget_check is not None:
         budget_check()
     progress.begin("bootstrap-anchor")

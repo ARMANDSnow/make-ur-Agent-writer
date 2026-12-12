@@ -67,7 +67,9 @@
         '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="paid-action-title">' +
         '<div class="modal-header" id="paid-action-title">' + escapeHtml(options.title || "确认生成") + '</div>' +
         '<div class="modal-body"><p>' + escapeHtml(options.action || "将开始一次生成操作。") + '</p>' +
-        '<div class="alert warn">启用真实生成服务时，本次操作可能使用人民币额度；离线模式不会使用真实额度。</div>' +
+        (options.metered
+          ? '<div class="alert warn">真实生成按模型用量计费。离线模拟不产生费用。</div>'
+          : '<div class="alert warn">启用真实生成服务时，本次操作可能使用人民币额度；离线模式不会使用真实额度。</div>') +
         '<p>' + escapeHtml(options.preservation || "已有内容会保留；开始后可在任务记录中查看进度或请求取消。") + '</p>' +
         (options.scope ? '<p><strong>本次范围：</strong>' + escapeHtml(options.scope) + '</p>' : '') +
         '</div><div class="modal-footer">' +
@@ -164,6 +166,7 @@
     "auto-pipeline": "导入并初始化作品", "auto-pipeline-greenfield": "一键开新书",
     "prepare-greenfield": "准备开新书", "prepare-import": "整理导入原文",
     "rebuild-for-start": "重建续写底座", "expand-premise": "扩写设定",
+    "continuation-prepare": "回查前情并拟定走向", "continuation-write": "按走向连写",
     "extract-style": "提取文风",
   };
   function stepLabel(step) {
@@ -183,6 +186,8 @@
     }
     const raw = String(currentStep || "");
     const exact = {
+      direction: "拟定故事走向", "turn-check": "检查主线与人物命运",
+      "extract:search": "检索早期线索", "extract:backfill": "回查前情",
       expand: "扩写故事设定", normalize: "规范化原文", split: "切分章节",
       extract: "抽取章节设定", compress: "构建作品知识库",
       bootstrap: "生成实体提案", "apply-bootstrap": "应用实体提案",
@@ -209,6 +214,7 @@
     return parent || "任务处理中";
   }
   const PAID_NOVEL_JOB_STEPS = new Set([
+    "continuation-prepare", "continuation-write",
     "extract", "compress", "bootstrap", "debate", "plan-chapters", "write-book",
     "review-chapter", "draft-once-dev", "auto-pipeline-greenfield",
     "auto-pipeline", "prepare-greenfield", "rebuild-for-start", "expand-premise", "extract-style",

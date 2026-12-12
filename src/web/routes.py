@@ -419,6 +419,74 @@ def render_workspace_continue(name: str) -> Tuple[int, str, bytes]:
     return _html(200, templates.render_workspace_continue(name, list_workspaces()))
 
 
+def render_guided_continuation(name: str) -> Tuple[int, str, bytes]:
+    guard = _workspace_html_guard_novel_only(name)
+    if guard:
+        return guard
+    if not _novel_creation_policy(name)[1]:
+        return _html(404, "请从原创工作台继续")
+    return _html(200, templates.render_guided_continuation(name, list_workspaces()))
+
+
+def api_guided_continuation(name: str) -> Tuple[int, str, bytes]:
+    from .. import continuation
+
+    error = _novel_workspace_error(name)
+    if error:
+        return error
+    identity = paths.probe_workspace_identity(name)
+    if not identity or not _novel_creation_policy(name)[1]:
+        return _json(404, {"error": "continuation unavailable"})
+    try:
+        with use_workspace(name):
+            # Snapshot the job first. If it completes during the read we poll
+            # once more, instead of stranding a running state with no worker.
+            active = jobs.active_jobs(name)
+            state = continuation.view()
+            state["start"] = start_point.get_start_chapter_id()
+            state["jobs"] = [
+                {**jobs.public_job_view(job), "cancel_requested": bool(job.get("cancel_requested"))}
+                for job in active or jobs.active_jobs(name)
+            ]
+            state["limits"] = {
+                key: {"minutes": jobs.MODEL_STEPS[key].minutes, "requests": jobs.MODEL_STEPS[key].requests}
+                for key in continuation.STEPS
+            }
+            state["max_chapters"] = continuation.MAX_CHAPTERS
+        if not paths.workspace_identity_matches(identity):
+            raise ValueError("workspace changed")
+        return _json(200, state)
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, RecursionError):
+        return _json(409, {"error": "continuation state unavailable"})
+
+
+def api_continuation_handoff(name: str, body: bytes) -> Tuple[int, str, bytes]:
+    from .. import continuation
+
+    error = _novel_workspace_error(name)
+    if error:
+        return error
+    try:
+        payload = json.loads(body)
+        if (not isinstance(payload, dict) or set(payload) != {"revision", "confirm"}
+                or payload.get("confirm") is not True or not isinstance(payload.get("revision"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", payload["revision"])):
+            raise ValueError
+    except (TypeError, ValueError, RecursionError):
+        return _json(400, {"error": "invalid handoff"})
+    try:
+        with _workspace_write_guard(name, "web-continuation-handoff"):
+            if (not _novel_creation_policy(name)[1]
+                    or not continuation.handoff_to_manual(payload["revision"])):
+                return _json(409, {"error": "continuation changed"})
+            _clear_overview_cache()
+            return _json(200, {"phase": "manual"})
+    except RuntimeError as exc:
+        return _write_conflict_response(exc) or _json(409, {"error": "handoff unavailable"})
+    except (OSError, ValueError, TypeError, RecursionError):
+        return _json(409, {"error": "handoff unavailable"})
+
+
 def render_workspace_chapters(name: str) -> Tuple[int, str, bytes]:
     guard = _workspace_html_guard_novel_only(name)
     if guard:
@@ -934,6 +1002,10 @@ def _workspace_overview(name: str) -> Dict[str, Any]:
             overview["workbench_stage"] = workbench["stage"]
             overview["creation_stage"] = workbench["stage"]
             overview["workbench"] = workbench
+            if requires_start_point:
+                from ..continuation import shelf_phase
+
+                overview["guided"] = shelf_phase()
             overview["readiness"] = _safe_readiness(
                 chapters=1,
                 resume_from=1,
@@ -2942,6 +3014,7 @@ _ROUTES: List[Tuple[str, "re.Pattern[str]", Handler]] = [
     # Workspace-scoped IA
     ("GET", re.compile(r"^/w/(?P<name>[^/]+)/?$"), lambda name, **_: render_workspace_overview(name)),
     ("GET", re.compile(r"^/w/(?P<name>[^/]+)/continue/?$"), lambda name, **_: render_workspace_continue(name)),
+    ("GET", re.compile(r"^/w/(?P<name>[^/]+)/continuation/?$"), lambda name, **_: render_guided_continuation(name)),
     ("GET", re.compile(r"^/w/(?P<name>[^/]+)/chapters/?$"), lambda name, **_: render_workspace_chapters(name)),
     # iter075: 全文搜索页
     ("GET", re.compile(r"^/w/(?P<name>[^/]+)/search/?$"), lambda name, **_: render_workspace_search_page(name)),
@@ -2973,6 +3046,12 @@ _ROUTES: List[Tuple[str, "re.Pattern[str]", Handler]] = [
         _POLICY_WORKSPACE,
     ),
     ("GET", re.compile(r"^/api/workspace/(?P<name>[^/]+)/status/?$"), lambda name, **_: api_workspace_status(name)),
+    ("GET", re.compile(r"^/api/workspace/(?P<name>[^/]+)/continuation/?$"), lambda name, **_: api_guided_continuation(name)),
+    _mutation_route(
+        "POST", r"^/api/workspace/(?P<name>[^/]+)/continuation/handoff/?$",
+        lambda name, _body=b"", **_: api_continuation_handoff(name, _body),
+        _POLICY_WORKSPACE,
+    ),
     ("GET", re.compile(r"^/api/workspace/(?P<name>[^/]+)/cost/?$"), lambda name, **_: api_workspace_cost(name)),
     ("GET", re.compile(r"^/api/workspace/(?P<name>[^/]+)/manifest/?$"), lambda name, **_: api_workspace_manifest(name)),
     ("GET", re.compile(r"^/api/workspace/(?P<name>[^/]+)/start-point/?$"), lambda name, **_: api_workspace_start_point(name)),

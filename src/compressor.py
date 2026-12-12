@@ -59,7 +59,11 @@ def build_knowledge_index(extractions: List[Dict[str, Any]]) -> Dict[str, Any]:
     return index
 
 
-def compress_all(progress_cb: Optional[Callable[[str, float], None]] = None) -> Dict[str, Any]:
+def compress_all(
+    progress_cb: Optional[Callable[[str, float], None]] = None,
+    *,
+    selected: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     # iter068 (Cluster B): compress is a single long LLM call with no inner
     # loop, so progress is coarse — but firing a checkpoint BEFORE the LLM call
     # lets a queued cancel/timeout (jobs._progress raises) stop the run before
@@ -70,7 +74,7 @@ def compress_all(progress_cb: Optional[Callable[[str, float], None]] = None) -> 
 
     kb_dir = _kb_dir()
     ensure_dir(kb_dir)
-    extractions = load_extractions()
+    extractions = load_extractions() if selected is None else selected
     if not extractions:
         raise FileNotFoundError("no extracted JSON files found; run `python main.py extract --volume all` first")
     index = build_knowledge_index(extractions)
@@ -79,7 +83,7 @@ def compress_all(progress_cb: Optional[Callable[[str, float], None]] = None) -> 
     # iter 051a: prepare-greenfield prefers the premise expansion when it
     # exists. Missing artifact → empty block → prompt/KB byte-identical to
     # pre-051 (铁律④ graceful degrade; pinned by tests).
-    expansion = expansion_prompt_block()
+    expansion = expansion_prompt_block() if selected is None else ""
     _tick("compress:llm", 0.4)
     if client.is_mock:
         text = _mock_knowledge_markdown(extractions, index)
