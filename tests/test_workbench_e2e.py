@@ -84,7 +84,7 @@ class WorkbenchE2ETests(unittest.TestCase):
         html = body.decode("utf-8")
         self.assertIn('window.PAGE_KIND = "workbench"', html)
         self.assertIn("单章创作工作台", html)
-        self.assertIn('<span class="sidebar-item active" aria-current="page"><span><span class="dot"></span> 创作工作台</span></span>', html)
+        self.assertRegex(html, r'<span class="sidebar-item active" aria-current="page"><svg[^>]*aria-hidden="true">[^\n]*?</svg><span>创作工作台</span></span>')
 
 
     # ---- stage gate progression ------------------------------------------

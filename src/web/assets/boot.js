@@ -66,6 +66,7 @@
   // ---- dispatch ---------------------------------------------------------
   function boot() {
     initShellControls();
+    initQuickJump();
     observeAccessibleLabels();
     // iter062: error cards render on every page now, so their CTA buttons
     // (data-cta-action) must be live everywhere — bind once globally, not only
@@ -81,6 +82,8 @@
     } catch {
       // A blocked storage area or expired notice must not prevent page setup.
     }
+    if (pageKind === "landing") return initWritingDesk();
+    if (pageKind === "wizard") return applyStorySeed();
     if (pageKind === "index") return initIndex();
     if (pageKind === "trash") return initTrash();
     if (pageKind === "workspace_overview") return initWorkspaceOverview();
@@ -95,5 +98,5 @@
     if (pageKind === "insights") return initInsights();
     if (pageKind === "jobs") return initJobs();
   }
-  document.addEventListener("DOMContentLoaded", boot);
-  if (document.readyState !== "loading") boot();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot, { once: true });
+  else boot();

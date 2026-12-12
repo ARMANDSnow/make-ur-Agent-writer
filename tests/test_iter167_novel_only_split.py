@@ -44,9 +44,11 @@ class NovelOnlySplitTests(unittest.TestCase):
 
     def test_novel_navigation_has_no_retired_entry(self) -> None:
         pages = (templates.render_landing(), templates.render_index([]))
+        self.assertIn('href="/wizard?type=novel"', pages[0])
+        self.assertIn('href="/wizard?type=premise"', pages[0])
+        self.assertIn('id="library-create" href="/wizard"', pages[1])
         for html in pages:
             self.assertNotIn("短剧", html)
-            self.assertIn("创建小说作品", html)
             self.assertIn('href="/wizard', html)
             self.assertNotIn("?type=drama", html)
         self.assertNotIn("?type=drama", static.JS_DASHBOARD)

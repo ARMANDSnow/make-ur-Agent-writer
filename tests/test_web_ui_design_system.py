@@ -7,6 +7,8 @@ import subprocess
 import unittest
 from html.parser import HTMLParser
 from unittest import mock
+from urllib.parse import unquote
+from xml.etree import ElementTree
 
 from src.web import static, templates
 
@@ -41,23 +43,23 @@ def _visible_text(html: str) -> str:
 
 
 class WebDesignSystemTests(unittest.TestCase):
-    def test_semantic_light_tokens_are_exact(self) -> None:
+    def test_studio_palette_and_semantic_action_roles(self) -> None:
         css = static.CSS_BODY
         for name, value in {
-            "--ui-page-bg": "#FBF7F0",
-            "--ui-card-bg": "#FFFEFB",
-            "--ui-primary-bg": "#E6EFE9",
-            "--ui-paid-bg": "#F8E7D3",
-            "--ui-danger-bg": "#F4DCD2",
-            "--ui-text": "#2A2520",
-            "--ui-text-muted": "#5C544A",
-            "--ui-brand-text": "#2E5343",
-            "--ui-danger-text": "#A8533D",
-            "--ui-focus-ring": "#3F6B5A",
+            "--paper": "#faf9f6",
+            "--surface": "#ffffff",
+            "--ink": "#242422",
+            "--muted": "#6c6b65",
+            "--accent": "#242422",
+            "--clay": "#d97757",
+            "--focus": "#a94e2b",
+            "--ui-primary-bg": "var(--accent)",
+            "--ui-paid-bg": "#292927",
+            "--ui-danger-bg": "transparent",
         }.items():
             self.assertIn(f"{name}: {value};", css)
 
-    def test_public_novel_buttons_are_light_and_at_least_44px(self) -> None:
+    def test_public_novel_buttons_have_distinct_roles_and_at_least_44px(self) -> None:
         css = static.CSS_BODY
         self.assertIn(":where(.ui-public, .ui-novel) .btn {", css)
         self.assertRegex(css, r"\.ui-novel\) \.btn \{[^}]*min-height: 44px;[^}]*min-width: 44px;")
@@ -69,6 +71,22 @@ class WebDesignSystemTests(unittest.TestCase):
         self.assertIn(".ui-novel) a:focus-visible,", css)
         self.assertNotIn(".ui-novel) .btn-primary {\n  background: var(--amber);", css)
 
+    def test_inline_control_artwork_is_self_contained_svg(self) -> None:
+        # Paid actions need a non-colour cue, including in forced colours.
+        css = static.CSS_BODY
+        svg_url = r'url\("data:image/svg\+xml,([^"]+)"\)'
+        self.assertRegex(css, r"\.btn-paid[^{}]*::before\s*\{[^}]*background:[^}]*" + svg_url)
+        self.assertRegex(css, r'\.btn-paid[^{}]*::before\s*\{[^}]*content: "✦"')
+        for index, encoded in enumerate(re.findall(svg_url, css)):
+            with self.subTest(image=index):
+                svg = ElementTree.fromstring(unquote(encoded))
+                self.assertEqual(svg.tag, "{http://www.w3.org/2000/svg}svg")
+                self.assertTrue("viewBox" in svg.attrib or {"width", "height"} <= svg.attrib.keys())
+                for node in svg.iter():
+                    self.assertNotIn(node.tag.split("}")[-1], {"script", "foreignObject", "image"})
+                    for key in node.attrib:
+                        attr = key.split("}")[-1]
+                        self.assertFalse(attr.startswith("on") or attr == "href")
 
     def test_editor_reference_retries_then_keeps_the_current_chapter_only(self) -> None:
         # Exercise the shipped handlers against synthetic plan data, including an

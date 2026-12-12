@@ -144,7 +144,7 @@ class RoutesGetTests(unittest.TestCase):
         html = body.decode("utf-8")
         self.assertIn("作品列表", html)
         self.assertIn('href="/trash"', html)
-        self.assertLess(html.index("♻ 回收站"), html.index("⚙ 设置"))
+        self.assertLess(html.index('aria-label="回收站"'), html.index('aria-label="设置"'))
         self.assertIn("/api/workspaces/overview", routes.static.JS_DASHBOARD)
         self.assertNotIn("iter 026", html)
 
@@ -258,7 +258,7 @@ class RoutesGetTests(unittest.TestCase):
         self.assertIn('data-plan-pane="chapters"', html)
         self.assertIn('data-plan-pane="outline"', html)
         self.assertIn('data-plan-pane="decisions"', html)
-        self.assertIn('<span class="sidebar-item active" aria-current="page"><span><span class="dot"></span> 故事规划</span></span>', html)
+        self.assertRegex(html, r'<span class="sidebar-item active" aria-current="page"><svg[^>]*aria-hidden="true">[^\n]*?</svg><span>故事规划</span></span>')
         self.assertIn('window.PAGE_KIND = "plan"', html)
 
     def test_workspace_chapters_renders(self) -> None:

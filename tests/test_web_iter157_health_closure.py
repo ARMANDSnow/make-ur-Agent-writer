@@ -461,18 +461,20 @@ function fetchJson() {
   fetchCount += 1;
   if (mode === '404' || mode === 'bad-json') return Promise.reject(new Error(mode));
   if (mode === 'empty') return Promise.resolve({});
-  return Promise.resolve({status: 'queued-new'});
+  if (mode === 'mismatch') return Promise.resolve({job_id: 'other', status: 'running'});
+  return Promise.resolve({job_id: 'id', status: 'queued-new'});
 }
 function fetch() {
   fetchCount += 1;
   if (mode === '404') return Promise.resolve({ok: false, json: () => Promise.resolve({})});
   if (mode === 'bad-json') return Promise.resolve({ok: true, json: () => Promise.reject(new Error('bad'))});
   if (mode === 'empty') return Promise.resolve({ok: true, json: () => Promise.resolve({})});
-  return Promise.resolve({ok: true, json: () => Promise.resolve({status: 'queued-new'})});
+  if (mode === 'mismatch') return Promise.resolve({ok: true, json: () => Promise.resolve({job_id: 'other', status: 'running'})});
+  return Promise.resolve({ok: true, json: () => Promise.resolve({job_id: 'id', status: 'queued-new'})});
 }
 function setTimeout() { timerCount += 1; throw new Error('timer scheduled'); }
 (async () => {
-  for (const current of ['404', 'bad-json', 'empty', 'unknown']) {
+  for (const current of ['404', 'bad-json', 'empty', 'unknown', 'mismatch']) {
     mode = current; fetchCount = 0; timerCount = 0; busyReleased = false; box.innerHTML = '';
     await pollJob('id', box, submit);
     if (fetchCount !== 1 || timerCount !== 0 || !busyReleased || !box.innerHTML.includes('/jobs')) process.exit(11);
@@ -489,12 +491,12 @@ function setTimeout() { timerCount += 1; throw new Error('timer scheduled'); }
 
     def test_workbench_job_updates_and_terminal_cancel_controls(self) -> None:
         functions = "\n".join(self._extract_function(static.JS_DASHBOARD, name)
-                              for name in ("pollJob", "jobPollDisposition", "renderJobReconcile", "updateWorkbenchActiveJob", "setControlBusy", "setWorkbenchMutationLock", "renderWorkbenchHydration"))
+                              for name in ("pollJob", "jobPollDisposition", "renderJobReconcile", "updateWorkbenchActiveJob", "setControlBusy", "setWorkbenchMutationLock", "renderWorkbenchHydration", "isSubmissionUnknown"))
         script = functions + r"""
 const note = {dataset:{jobId:'current'},innerHTML:''};
 const progress = {textContent:''};
 const cancel = {disabled:false, addEventListener(){}};
-const box = {innerHTML:''};
+const box = {innerHTML:'', querySelector(){ return null; }};
 const submit = {dataset:{}, disabled:false, textContent:"submit", attrs:{}, getAttribute(k){return this.attrs[k];}, setAttribute(k,v){this.attrs[k]=v;}, removeAttribute(k){delete this.attrs[k];}};
 const document = {querySelector:() => note, querySelectorAll:() => [submit], getElementById:(id) => id === 'workbench-active-progress' ? progress : cancel};
 let lock = false, hydration = '', queue = [], calls = 0, snapshots = [];

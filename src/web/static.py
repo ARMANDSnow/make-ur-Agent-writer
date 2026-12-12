@@ -94,10 +94,19 @@ _DASHBOARD_PARTS = (
     "continuation.js",
     "chapters.js",
     "activity.js",
+    "studio.js",
     "boot.js",
 )
 
-CSS_BODY = _asset("app.css")
+_STYLE_PARTS = (
+    "app.css", "studio.css", "library.css", "journey.css", "writing.css", "records.css",
+)
+CSS_BODY = "\n".join(map(_asset, _STYLE_PARTS))
 JS_DASHBOARD = "(function () {\n" + "".join(map(_asset, _DASHBOARD_PARTS)) + "})();\n"
 JS_WIZARD = _asset("wizard.js")
 JS_SETTINGS = _asset("settings.js")
+
+
+def frontispiece() -> bytes:
+    """Only the landing page needs the print. No request path is interpolated."""
+    return (_ASSETS / "crane.webp").read_bytes()

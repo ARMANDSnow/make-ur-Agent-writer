@@ -16,6 +16,7 @@
   // next card is gated on the previous stage's artifact (GET /workbench).
   async function initWorkbench() {
     bindCtaActions();
+    bindStageDisclosures();
     bindWriteRequestLimit(document.getElementById("write-book-form"));
     // iter068 (Cluster A): an existing book (has_start_point) must rebuild its
     // continuation base — NOT run greenfield onboarding. The stage ① job, and
@@ -59,6 +60,21 @@
   // when the user opens the panel — no extra fetches on the refresh loop.
   let settingsPanelInvalidate = null;
   let workbenchBulkSaving = false;
+  function showSettingsPanel(panel, toggle, visible) {
+    panel.hidden = !visible;
+    toggle.setAttribute("aria-expanded", String(visible));
+    toggle.textContent = visible ? "收起设定" : "查看与编辑设定";
+  }
+  function focusWorkbenchField(field) {
+    if (!field || !field.isConnected) return;
+    const panel = field.closest("#settings-panel");
+    if (panel && panel.hidden) showSettingsPanel(panel, document.getElementById("settings-toggle"), true);
+    // Reveal existing controls without re-fetching or re-creating their values.
+    for (let el = field.parentElement; el; el = el.parentElement) {
+      if (el.tagName === "DETAILS") el.open = true;
+    }
+    field.focus();
+  }
   function bindSettingsPanel() {
     const toggle = document.getElementById("settings-toggle");
     const panel = document.getElementById("settings-panel");
@@ -67,6 +83,18 @@
     if (!toggle || !panel || !kbArea || !kbSave) return;
     let loaded = false;
     async function loadPanelData() {
+      const st = lastWorkbenchStatus;
+      if (!st) return;
+      const original = st.creation_mode === "greenfield";
+      const hasExpansion = original || !!st.has_expansion;
+      document.getElementById("expansion-panel").hidden = !hasExpansion;
+      document.getElementById("expansion-regen").hidden = !original;
+      document.getElementById("knowledge-panel").hidden = !st.has_kb;
+      if (hasExpansion) await loadExpansionPanel();
+      if (!st.has_kb) {
+        await loadStyleCardPanel();
+        return;
+      }
       try {
         const kb = await fetchJson(wsUrl("/kb"));
         if (!kbArea.dataset.dirty && document.activeElement !== kbArea) {
@@ -76,7 +104,6 @@
       } catch (err) {
         kbArea.placeholder = "知识库尚未生成；请检查当前步骤后重试。";
       }
-      await loadExpansionPanel();
       await renderEntityPanel();
       await loadStyleCardPanel();
     }
@@ -89,8 +116,7 @@
       if (!panel.hidden) loadPanelData();
     };
     toggle.addEventListener("click", async function () {
-      panel.hidden = !panel.hidden;
-      toggle.textContent = panel.hidden ? "查看 / 编辑设定 ▾" : "收起设定 ▴";
+      showSettingsPanel(panel, toggle, panel.hidden);
       if (panel.hidden || loaded) return;
       await loadPanelData();
     });
@@ -120,7 +146,7 @@
       isDirty: function () { return kbArea.isConnected && kbArea.dataset.dirty === "1"; },
       save: function () { return clickAndAwaitClean(kbSave, function () { return kbArea.dataset.dirty === "1"; }); },
       discard: function () { delete kbArea.dataset.dirty; },
-      focus: function () { kbArea.focus(); },
+      focus: function () { focusWorkbenchField(kbArea); },
     });
   }
   // iter 051a: stage ① structured premise-expansion editor. Field ids map
@@ -142,7 +168,19 @@
     }
     return els;
   }
-  async function loadExpansionPanel() {
+  // Only a successful, explicitly requested replacement may acknowledge an
+  // earlier edit. Text entered during the job or the follow-up read survives.
+  function replacementSnapshot(els) {
+    return new Map(Object.values(els).map(el => [el, el.value]));
+  }
+  function fillSetting(el, value, replacement) {
+    if (replacement) {
+      if (replacement.get(el) !== el.value) return;
+    } else if (el.dataset.dirty || document.activeElement === el) return;
+    el.value = value;
+    delete el.dataset.dirty;
+  }
+  async function loadExpansionPanel(replacement) {
     const els = expansionEls();
     const emptyHint = document.getElementById("expansion-empty");
     if (!els) return;
@@ -153,13 +191,13 @@
       if (emptyHint) emptyHint.hidden = false;
       return;
     }
+    if (!isPlainObject(data?.fields)) return;
     if (emptyHint) emptyHint.hidden = true;
-    const fields = (data && data.fields) || {};
+    const fields = data.fields;
     for (const f of EXPANSION_FIELDS) {
       const el = els[f.key];
-      if (el.dataset.dirty || document.activeElement === el) continue;
       const value = fields[f.key];
-      el.value = f.list ? ((value || []).join("\n")) : (value || "");
+      fillSetting(el, f.list ? ((value || []).join("\n")) : (value || ""), replacement);
     }
     // iter 053: 扩写重试后仍有空字段 → 建议补全提示（052 实测 shudian052
     // genre_tone/world_notes/central_conflict 空着落盘、靠 personas 兜底）。
@@ -220,6 +258,7 @@
         preservation: "作品其它内容会保留；开始后可在任务记录中查看进度或请求取消。",
       })) return;
       setControlBusy(regen, true, "处理中");
+      const replacement = replacementSnapshot(els);
       if (box) box.innerHTML = '<div class="alert info">正在重新扩写…</div>';
       try {
         const data = await postModelRun(wsUrl("/run"), {
@@ -228,13 +267,12 @@
         });
         setWorkbenchMutationLock(true);
         renderWorkbenchHydration("running", { job_id: data.job_id, step: "expand-premise", status: "pending" });
-        await pollJob(data.job_id, box, regen, async function () {
-          for (const f of EXPANSION_FIELDS) delete els[f.key].dataset.dirty;
-          await loadExpansionPanel();
+        await pollJob(data.job_id, box, regen, async function (job) {
+          if (job.status === "succeeded") await loadExpansionPanel(replacement);
           await refreshWorkbench();
         });
       } catch (err) {
-        if (box) box.innerHTML = renderErrorCard(err);
+        workbenchRunError(box, err);
         setControlBusy(regen, false);
       }
     });
@@ -243,7 +281,7 @@
       isDirty: function () { return EXPANSION_FIELDS.some(function (f) { return els[f.key].isConnected && els[f.key].dataset.dirty === "1"; }); },
       save: function () { return clickAndAwaitClean(save, function () { return EXPANSION_FIELDS.some(function (f) { return els[f.key].dataset.dirty === "1"; }); }); },
       discard: function () { EXPANSION_FIELDS.forEach(function (f) { delete els[f.key].dataset.dirty; }); },
-      focus: function () { els[EXPANSION_FIELDS[0].key].focus(); },
+      focus: function () { focusWorkbenchField(els[EXPANSION_FIELDS[0].key]); },
     });
   }
   // iter 056: 作家风格卡面板（仅 premise 自创书；list 字段单 textarea 每行一条，
@@ -289,13 +327,13 @@
         '</article>';
     }).join("");
   }
-  async function loadStyleCardPanel() {
+  async function loadStyleCardPanel(replacement) {
     const fold = document.getElementById("style-card-fold");
     if (!fold) return;
-    let continuation = true;
-    try { continuation = (await fetchJson(wsUrl("/workbench"))).creation_mode !== "greenfield"; } catch (err) {}
+    const mode = lastWorkbenchStatus?.creation_mode;
+    if (!["greenfield", "continuation"].includes(mode)) return;
     const body = document.getElementById("style-card-body");
-    if (continuation) {
+    if (mode === "continuation") {
       // 续写书：给 empty-state 占位，避免「功能去哪了」的疑惑（前端审查 P2-F）
       fold.hidden = false;
       if (body) body.innerHTML = '<div class="empty-state">风格卡仅用于自创书<p class="muted">续写作品文风以原著为准。</p></div>';
@@ -308,13 +346,13 @@
     if (!els) return;
     let data = null;
     try { data = await fetchJson(wsUrl("/writer-style")); } catch (err) { if (empty) empty.hidden = false; return; }
+    if (!isPlainObject(data?.fields)) return;
     if (empty) empty.hidden = true;
-    const fields = (data && data.fields) || {};
+    const fields = data.fields;
     for (const f of STYLE_FIELDS) {
       const el = els[f.key];
-      if (el.dataset.dirty || document.activeElement === el) continue;
       const v = fields[f.key];
-      el.value = f.list ? ((v || []).join("\n")) : (v || "");
+      fillSetting(el, f.list ? ((v || []).join("\n")) : (v || ""), replacement);
     }
     const box = document.getElementById("style-card-status");
     const scrubbed = (data && data._scrubbed_fields) || [];
@@ -335,13 +373,17 @@
     if (grid) grid.addEventListener("click", async function (ev) {
       const btn = ev.target.closest("[data-style-activate]");
       if (!btn) return;
+      if (Object.values(els).some(el => el.dataset.dirty)) {
+        showToast("风格卡有尚未保存的修改，请先保存再切换。", "warn");
+        return;
+      }
       const pid = btn.getAttribute("data-style-activate");
+      const replacement = replacementSnapshot(els);
       btn.disabled = true;
       try {
         await postJson(wsUrl("/writer-style/activate"), { preset_id: pid });
-        for (const f of STYLE_FIELDS) delete els[f.key].dataset.dirty;
         showToast("已应用风格卡；下一章写作时生效", "info");
-        await loadStyleCardPanel();
+        await loadStyleCardPanel(replacement);
       } catch (err) {
         showToast("应用失败：" + errTitle(err), "error");
         btn.disabled = false;
@@ -378,11 +420,12 @@
       if (!fd.has("sample") && !fd.has("text")) { showToast("请粘贴样本或选择文件", "error"); return; }
       if (!await confirmPaidAction({
         title: "确认提取写作风格",
-        action: "将从你提供的样本中提取写作风格。",
+        action: "将从你提供的样本中提取写作风格，并替换当前风格卡（包括手工修改）。",
         scope: paidLimitScope("风格卡 1 份", { max_model_requests: 2, budget_cny: 2, timeout_minutes: 15 }),
         preservation: "样本文本不会覆盖作品正文；开始后可在任务记录中查看进度。",
       })) return;
       setControlBusy(extractBtn, true, "处理中");
+      const replacement = replacementSnapshot(els);
       if (box) box.innerHTML = '<div class="alert info">正在提取风格特征…</div>';
       try {
         const resp = await fetch(wsUrl("/writer-style/extract"), {
@@ -391,16 +434,19 @@
           body: fd,
         });
         const data = await resp.json().catch(function () { return {}; });
-        if (!resp.ok) throw new Error(data.error || ("HTTP " + resp.status));
+        if (!resp.ok) throw _httpError(resp, data);
+        if (!data?.job_id) throw new Error("unconfirmed_job");
         setWorkbenchMutationLock(true);
         renderWorkbenchHydration("running", { job_id: data.job_id, step: "extract-style", status: "pending" });
-        await pollJob(data.job_id, box, extractBtn, async function () {
-          for (const f of STYLE_FIELDS) delete els[f.key].dataset.dirty;
-          await loadStyleCardPanel();
-          showToast("已提取风格卡；可微调后保存", "info");
+        await pollJob(data.job_id, box, extractBtn, async function (job) {
+          if (job.status === "succeeded") {
+            await loadStyleCardPanel(replacement);
+            showToast("已提取风格卡；可微调后保存", "info");
+          }
+          await refreshWorkbench();
         });
       } catch (err) {
-        if (box) box.innerHTML = renderErrorCard(err);
+        workbenchRunError(box, modelSubmissionError(err));
         setControlBusy(extractBtn, false);
       }
     });
@@ -409,27 +455,34 @@
       isDirty: function () { return STYLE_FIELDS.some(function (f) { return els[f.key].isConnected && els[f.key].dataset.dirty === "1"; }); },
       save: function () { return clickAndAwaitClean(save, function () { return STYLE_FIELDS.some(function (f) { return els[f.key].dataset.dirty === "1"; }); }); },
       discard: function () { STYLE_FIELDS.forEach(function (f) { delete els[f.key].dataset.dirty; }); },
-      focus: function () { els[STYLE_FIELDS[0].key].focus(); },
+      focus: function () { focusWorkbenchField(els[STYLE_FIELDS[0].key]); },
     });
   }
+  let entityRequest = 0;
   async function renderEntityPanel() {
     const box = document.getElementById("entity-panel");
     if (!box) return;
-    Array.from(dirtyEditorRegistry.keys()).forEach(function (key) {
-      if (key.indexOf("workbench-entity-") === 0 || key.indexOf("workbench-rel-") === 0) dirtyEditorRegistry.delete(key);
-    });
+    const request = ++entityRequest;
     let graph;
     try {
       graph = await fetchJson(wsUrl("/entity-graph"));
+      if (!isPlainObject(graph)) throw new Error("invalid_graph");
     } catch (err) {
-      box.innerHTML = '<p class="muted">实体图谱尚未生成。</p>';
+      if (request !== entityRequest) return;
+      if (box.querySelector("input,textarea")) showToast("人物和关系未能刷新，当前输入已保留。", "warn");
+      else box.innerHTML = '<p class="muted">人物和关系暂时无法读取。</p>';
+      return;
+    }
+    if (request !== entityRequest) return;
+    if (box.querySelector('[data-dirty="1"]') || box.contains(document.activeElement)) {
+      showToast("已保留正在编辑的人物和关系。请保存后刷新，核对最新设定。", "warn");
       return;
     }
     const entities = (Array.isArray(graph.entities) ? graph.entities : []).filter(function (e) {
       return isPlainObject(e) && typeof e.id === "string" && e.id;
     });
     const rels = (Array.isArray(graph.relationships) ? graph.relationships : []).filter(isPlainObject);
-    const entityNames = {};
+    const entityNames = Object.create(null);
     entities.forEach(function (e) { entityNames[e.id] = typeof e.name === "string" && e.name ? e.name : "未命名人物"; });
     let html = '<div class="field"><label>实体（名称 / 核心事实 / 描写可编辑）</label></div>';
     entities.forEach(function (e, i) {
@@ -467,6 +520,9 @@
           '</div></div>';
       });
     }
+    Array.from(dirtyEditorRegistry.keys()).forEach(function (key) {
+      if (key.startsWith("workbench-entity-") || key.startsWith("workbench-rel-")) dirtyEditorRegistry.delete(key);
+    });
     box.innerHTML = html;
     box.querySelectorAll("[data-entity-save]").forEach(function (btn) {
       const i = btn.dataset.entitySave;
@@ -500,7 +556,7 @@
         isDirty: function () { return inputs.some(function (input) { return input.isConnected && input.dataset.dirty === "1"; }); },
         save: function () { return clickAndAwaitClean(btn, function () { return inputs.some(function (input) { return input.dataset.dirty === "1"; }); }); },
         discard: function () { inputs.forEach(function (input) { delete input.dataset.dirty; }); },
-        focus: function () { inputs[0].focus(); },
+        focus: function () { focusWorkbenchField(inputs[0]); },
       });
     });
     box.querySelectorAll("[data-rel-save]").forEach(function (btn) {
@@ -539,7 +595,7 @@
         isDirty: function () { return input.isConnected && input.dataset.dirty === "1"; },
         save: function () { return clickAndAwaitClean(btn, function () { return input.dataset.dirty === "1"; }); },
         discard: function () { delete input.dataset.dirty; },
-        focus: function () { input.focus(); },
+        focus: function () { focusWorkbenchField(input); },
       });
     });
   }
@@ -594,15 +650,15 @@
         const data = await postModelRun(wsUrl("/run"), { step: stepName, params: params });
         setWorkbenchMutationLock(true);
         renderWorkbenchHydration("running", { job_id: data.job_id, step: stepName, status: "pending" });
-        await pollJob(data.job_id, box, submit, async () => {
+        await pollJob(data.job_id, box, submit, async job => {
           await refreshWorkbench();
           // iter 050d (M-2): stage ① rewrites KB/entity_graph — reload the
           // settings panel if it's open so indices don't go stale. Both the
           // greenfield and rebuild-for-start variants touch those artifacts.
-          if ((stepName === "prepare-greenfield" || stepName === "rebuild-for-start") && settingsPanelInvalidate) settingsPanelInvalidate();
+          if (job.status === "succeeded" && (stepName === "prepare-greenfield" || stepName === "rebuild-for-start") && settingsPanelInvalidate) settingsPanelInvalidate();
         });
       } catch (err) {
-        if (box) box.innerHTML = renderErrorCard(err);
+        workbenchRunError(box, err);
       } finally {
         setFormSubmitBusy(form, false);
       }
@@ -638,15 +694,29 @@
       isDirty: function () { return area.isConnected && area.dataset.dirty === "1"; },
       save: function () { return clickAndAwaitClean(btn, function () { return area.dataset.dirty === "1"; }); },
       discard: function () { delete area.dataset.dirty; },
-      focus: function () { area.focus(); },
+      focus: function () { focusWorkbenchField(area); },
     });
   }
   function setStageEnabled(id, on) {
     const el = document.getElementById(id);
     if (el) el.disabled = !on;
   }
-  // iter062: clickable step rail. done/current steps anchor to their stage
-  // card (smooth-scroll via CSS); locked steps are inert with a lock glyph.
+  // Native disclosures preserve each editor's DOM identity, including edits
+  // made during a save. A repeated click on the same hash must also reopen it.
+  function bindStageDisclosures() {
+    function reveal(hash) {
+      if (!/^#stage-(prepare|outline|plan|write)-card$/.test(hash)) return;
+      const section = document.getElementById(hash.slice(1));
+      if (section) section.open = true;
+    }
+    reveal(location.hash);
+    window.addEventListener("hashchange", function () { reveal(location.hash); });
+    document.addEventListener("click", function (event) {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target.closest("a[href]");
+      if (link) reveal(link.getAttribute("href"));
+    }, true);
+  }
   function renderStepbar(st) {
     const bar = document.getElementById("workbench-stepbar");
     if (!bar) return;
@@ -656,14 +726,20 @@
       { key: "plan", label: "生成细纲", target: "stage-plan-card", done: !!st.has_plan, locked: !st.has_outline },
       { key: "write", label: "撰写正文", target: "stage-write-card", done: st.stage === "done", locked: !st.has_plan },
     ];
+    const currentKey = st.stage === "start" ? "prepare" : st.stage === "done" ? "write" : st.stage;
+    const hasRequestedStage = steps.some(s => location.hash === "#" + s.target);
     steps.forEach(function (s) {
       const card = document.getElementById(s.target);
       const header = card && card.querySelector(".card-header");
       if (!card || !header) return;
-      const current = st.stage === s.key;
+      const current = currentKey === s.key;
       const running = Array.isArray(st.running_stages) && st.running_stages.indexOf(s.key) >= 0;
       const needsUpdate = s.key === "prepare" && st.expansion_stale === true;
-      const state = running ? "正在处理" : needsUpdate ? "需要更新" : s.done ? "已完成" : s.locked ? "未开始" : "可以开始";
+      const needsStart = s.key === "prepare" && st.stage === "start";
+      const state = running ? "正在处理" : needsStart ? "先选起点" : needsUpdate ? "需要更新" : s.done ? "已完成" : s.locked ? "未开始" : "可以开始";
+      if (running || (current && bar.dataset.current !== currentKey && (bar.dataset.current || !hasRequestedStage))) {
+        card.open = true;
+      }
       card.dataset.stageState = running ? "running" : needsUpdate ? "stale" : s.done ? "completed" : current ? "current" : s.locked ? "not-started" : "ready";
       let marker = header.querySelector(".stage-state-label");
       if (!marker) {
@@ -673,8 +749,9 @@
       }
       marker.textContent = state;
     });
+    bar.dataset.current = currentKey;
     bar.innerHTML = steps.map(function (s, index) {
-      const current = st.stage === s.key;
+      const current = currentKey === s.key;
       const state = s.locked ? "待准备" : s.done ? "已完成" : current ? "当前阶段" : "可进入";
       const cls = "step" + (s.locked ? " locked" : s.done ? " done" : current ? " current" : "");
       const label = '<span class="stage-number" aria-hidden="true">0' + (index + 1) + '</span>' +
@@ -685,6 +762,14 @@
     }).join("");
   }
   let recoveredWorkbenchJobId = "";
+  let acknowledgedUnknownJobId = "";
+  function workbenchRunError(box, err) {
+    if (err.code === "submission_unknown") {
+      setWorkbenchMutationLock(true);
+      renderWorkbenchHydration("reconcile");
+    }
+    if (box) box.innerHTML = renderErrorCard(err);
+  }
   function setWorkbenchMutationLock(locked) {
     document.querySelectorAll('[data-workbench-mutation],#expansion-regen,#style-extract-btn,[data-style-activate],[data-entity-save],[data-rel-save],[data-plan-edit]').forEach(function (control) {
       control.dataset.workbenchLocked = locked ? "1" : "0";
@@ -715,9 +800,16 @@
       });
     } else if (kind === "reconcile") {
       note.innerHTML = '<div class="alert warn">任务状态无法确认，已停止刷新且不会自动重提。请前往任务记录核对后再继续。 ' +
-        '<a class="btn btn-secondary btn-sm" href="' + wsHref('/jobs') + '">查看任务</a></div>';
+        '<a class="btn btn-secondary btn-sm" href="' + wsHref('/jobs') + '" target="_blank" rel="noopener">查看任务</a>' +
+        '<button type="button" class="btn btn-ghost btn-sm" id="workbench-recheck">' +
+        (job ? "已核对用量，重新读取状态" : "重新读取状态") + '</button></div>';
+      const recheck = document.getElementById("workbench-recheck");
+      if (recheck) recheck.addEventListener("click", function () {
+        if (job) acknowledgedUnknownJobId = job.job_id;
+        refreshWorkbench();
+      });
     } else {
-      note.textContent = "任务开始后可以离开此页，处理仍会继续；随时从“任务记录”返回查看。";
+      note.textContent = "任务开始后可以离开此页，随时从「任务记录」查看进度。";
     }
   }
   function updateWorkbenchActiveJob(jobId, job) {
@@ -728,9 +820,9 @@
       renderWorkbenchHydration("error");
       return;
     }
-    if (job.status === "lost") {
+    if (job.status === "lost" || isSubmissionUnknown(job)) {
       setWorkbenchMutationLock(true);
-      renderWorkbenchHydration("reconcile");
+      renderWorkbenchHydration("reconcile", job.status === "failed" ? job : null);
       return;
     }
     const progress = document.getElementById("workbench-active-progress");
@@ -758,14 +850,14 @@
       }
       const note = document.querySelector(".workbench-running-note");
       if (recoveredWorkbenchJobId !== job.job_id || !note || note.dataset.jobId !== job.job_id) return;
-      if (!current || !["pending", "running", "succeeded", "failed", "blocked", "aborted", "budget_exceeded", "lost", "submission_unknown", "request_not_sent", "provider_rejected"].includes(current.status)) {
+      if (!current || current.job_id !== job.job_id || !["pending", "running", "succeeded", "failed", "blocked", "aborted", "budget_exceeded", "lost", "submission_unknown", "request_not_sent", "provider_rejected"].includes(current.status)) {
         renderWorkbenchHydration("error");
         recoveredWorkbenchJobId = "";
         return;
       }
-      if (current.status === "lost" || current.status === "submission_unknown") {
+      if (current.status === "lost" || isSubmissionUnknown(current)) {
         setWorkbenchMutationLock(true);
-        renderWorkbenchHydration("reconcile");
+        renderWorkbenchHydration("reconcile", current.status === "failed" ? current : null);
         recoveredWorkbenchJobId = "";
         return;
       }
@@ -806,25 +898,30 @@
       return;
     }
     const activeJob = activeJobs[0] || null;
+    // Only an already terminal, identified job can be acknowledged locally.
+    // Re-read the active pool and all stage prerequisites after acknowledgement.
+    const uncertainFailure = recentJob?.status === "failed" && isSubmissionUnknown(recentJob) &&
+      /^[a-f0-9]{32}$/.test(recentJob.job_id);
     const reconcileJob = !activeJob && recentJob && (
-      recentJob.status === "submission_unknown" ||
+      (isSubmissionUnknown(recentJob) && !(uncertainFailure && recentJob.job_id === acknowledgedUnknownJobId)) ||
       (recentJob.status === "lost" && recentJob.reconciliation_reason === "worker_restart")
     );
     const pill = document.getElementById("workbench-stage-pill");
     if (pill) {
-      const labels = { prepare: "① 准备设定", outline: "② 生成大纲", plan: "③ 生成细纲", write: "④ 撰写正文", done: "✓ 已出稿" };
+      const labels = { start: "待选起点", prepare: "设定", outline: "大纲", plan: "细纲", write: "正文", done: "已出稿" };
       // iter062: surface a single "next step" primary CTA next to the badge.
-      const next = !st.has_kb ? { l: st.creation_mode === "greenfield" ? "生成设定" : (st.has_start_point ? "重建续写底座" : "选择续写起点"), t: st.requires_start_point && !st.has_start_point ? "" : "stage-prepare-card" }
+      const next = st.requires_start_point && !st.has_start_point ? { l: "选择续写起点", t: "" }
+        : !st.has_kb ? { l: st.creation_mode === "greenfield" ? "生成设定" : "整理续写设定", t: "stage-prepare-card" }
         : !st.has_outline ? { l: "生成大纲", t: "stage-outline-card" }
         : !st.has_plan ? { l: "生成细纲", t: "stage-plan-card" }
         : st.write_state === "retry_required" ? { l: "处理失败稿", t: "stage-write-card" }
-        : st.stage !== "done" ? { l: "开始续写", t: "stage-write-card" }
+        : st.stage !== "done" ? { l: "撰写正文", t: "stage-write-card" }
         : null;
       const cta = next && next.t
-        ? ' <a class="btn btn-primary btn-sm" href="#' + next.t + '">下一步：' + escapeHtml(next.l) + "</a>"
-        : next ? ' <a class="btn btn-primary btn-sm" href="' + wsHref('/continue') + '">下一步：' + escapeHtml(next.l) + "</a>"
+        ? ' <a class="btn btn-secondary btn-sm" href="#' + next.t + '">前往' + escapeHtml(next.l) + "</a>"
+        : next ? ' <a class="btn btn-primary btn-sm" href="' + wsHref('/continue') + '">' + escapeHtml(next.l) + "</a>"
         : ' <a class="btn btn-secondary btn-sm" href="' + wsHref("/chapters") + '">查看章节</a>';
-      pill.innerHTML = '<span class="badge">当前：' + escapeHtml(labels[st.stage] || "状态待确认") + "</span>" + cta;
+      pill.innerHTML = '<span class="badge">' + escapeHtml(labels[st.stage] || "状态待确认") + "</span>" + cta;
     }
     renderStepbar(st);
     // iter 051a: KB older than the (edited) expansion → tell the user to
@@ -838,7 +935,7 @@
     // Gate each stage on its prerequisite artifact (mtime-validated server-side).
     setWorkbenchMutationLock(false);
     setStageEnabled("prepare-submit", !(st.requires_start_point && !st.has_start_point));
-    setStageEnabled("settings-toggle", !!st.has_kb);
+    setStageEnabled("settings-toggle", !!(st.has_kb || st.has_expansion));
     setStageEnabled("outline-submit", !!st.has_kb);
     setStageEnabled("outline-save", !!st.has_outline);
     setStageEnabled("plan-chapters-submit", !!st.has_outline);
@@ -877,13 +974,13 @@
     const prepareBudget = document.getElementById("prepare-budget-input");
     if (prepareBudget) prepareBudget.max = st.creation_mode === "greenfield" ? "3" : "20";
     if (st.creation_mode !== "greenfield") {
-      if (prepareSubmit) prepareSubmit.textContent = "重建续写底座";
-      if (prepareSubtitle) prepareSubtitle.textContent = st.has_start_point ? "已有续写起点：补充起点附近设定并重建续写底座" : "请先选择续写起点，再重建续写底座";
-      if (prepareHint) prepareHint.textContent = st.has_start_point ? "将对起点前最近章节补齐提取，并据此重建续写底座（补齐底座，不强制全量重提）。" : "导入作品需要明确从哪里开始续写；系统不会把它当作原创新书。";
+      if (prepareSubmit) prepareSubmit.textContent = "整理续写设定";
+      if (prepareSubtitle) prepareSubtitle.textContent = st.has_start_point ? "整理起点附近的人物与前情" : "先选择从哪章之后开始续写";
+      if (prepareHint) prepareHint.textContent = st.has_start_point ? "从续写起点往前，补齐近期章节中缺少的设定。" : "请先选择起点，再从原文中整理角色与故事背景。";
     } else {
       if (prepareSubmit) prepareSubmit.textContent = "生成设定";
-      if (prepareSubtitle) prepareSubtitle.textContent = "从开书的一句话立意提取知识库与实体设定";
-      if (prepareHint) prepareHint.textContent = "开书时填写的立意已保存；点右侧生成作品知识与角色设定。";
+      if (prepareSubtitle) prepareSubtitle.textContent = "从一句话立意展开人物与世界观";
+      if (prepareHint) prepareHint.textContent = "根据开书时保存的立意，生成作品背景和角色设定。";
     }
     if (st.has_outline) {
       setWorkbenchMutationLock(true);
@@ -910,7 +1007,7 @@
     }
     if (reconcileJob) {
       setWorkbenchMutationLock(true);
-      renderWorkbenchHydration("reconcile");
+      renderWorkbenchHydration("reconcile", uncertainFailure ? recentJob : null);
     } else if (activeJob) {
       setWorkbenchMutationLock(true);
       renderWorkbenchHydration("running", activeJob);
@@ -919,7 +1016,7 @@
       recoveredWorkbenchJobId = "";
       setWorkbenchMutationLock(false);
       setStageEnabled("prepare-submit", !(st.requires_start_point && !st.has_start_point));
-      setStageEnabled("settings-toggle", !!st.has_kb);
+      setStageEnabled("settings-toggle", !!(st.has_kb || st.has_expansion));
       setStageEnabled("outline-submit", !!st.has_kb);
       setStageEnabled("outline-save", !!st.has_outline);
       setStageEnabled("plan-chapters-submit", !!st.has_outline);
@@ -1034,18 +1131,18 @@
       '<div class="plan-edit-form">' +
       '<p><strong>编辑第' + escapeHtml(num) + '章细纲</strong></p>' +
       textField("plan-edit-title", "章节标题", ch.title) +
-      textField("plan-edit-opening", "开场场景（一句话，writer 必须遵守）", ch.opening_scene, true) +
+      textField("plan-edit-opening", "开场场景（一句话）", ch.opening_scene, true) +
       '<div class="field"><label for="plan-edit-events-0">核心事件（2-7 条，本章必须发生）</label>' +
       '<div id="plan-edit-events">' + planEditorListRows("plan-edit-events", ch.key_events || [], "事件描述") + '</div>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="plan-edit-events-add">＋ 添加事件</button></div>' +
       '<div class="field"><label for="plan-edit-rels-0">重点演进的关系（可空）</label>' +
-      '<div id="plan-edit-rels">' + planEditorListRows("plan-edit-rels", ch.relationships_in_play || [], "如：路明非 ↔ 陈雯雯") + '</div>' +
+      '<div id="plan-edit-rels">' + planEditorListRows("plan-edit-rels", ch.relationships_in_play || [], "人物与关系变化") + '</div>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="plan-edit-rels-add">＋ 添加关系</button></div>' +
       textField("plan-edit-hook", "结尾钩子（留给下章承接）", ch.ending_hook, true) +
       '<div class="field"><label for="plan-edit-target">目标中文字数（2500-6000）</label>' +
       '<input type="number" id="plan-edit-target" min="2500" max="6000" step="100" value="' + Number(ch.target_chinese_chars || 4000) + '"></div>' +
       textField("plan-edit-purpose", "本章在全书弧线中的作用", ch.plot_purpose, true) +
-      '<p class="muted">章号不可修改；整体调整请用「重新生成细纲」。保存会重算细纲指纹。</p>' +
+      '<p class="muted">只能编辑本章内容。若要整体调整，请用「重新生成细纲」。</p>' +
       '<div style="display:flex;gap:8px;margin-top:8px">' +
       '<button type="button" class="btn btn-primary btn-sm" id="plan-edit-save">保存</button>' +
       '<button type="button" class="btn btn-ghost btn-sm" id="plan-edit-cancel">取消</button>' +
@@ -1055,7 +1152,7 @@
     let unregisterDirty = null;
     editorRoot.addEventListener("input", function () { editorRoot.dataset.dirty = "1"; });
     bindPlanEditorList(document.getElementById("plan-edit-events"), "事件描述", document.getElementById("plan-edit-events-add"), 7);
-    bindPlanEditorList(document.getElementById("plan-edit-rels"), "如：路明非 ↔ 陈雯雯", document.getElementById("plan-edit-rels-add"), 20);
+    bindPlanEditorList(document.getElementById("plan-edit-rels"), "人物与关系变化", document.getElementById("plan-edit-rels-add"), 20);
     document.getElementById("plan-edit-cancel").addEventListener("click", function () {
       if (unregisterDirty) unregisterDirty();
       planEditingChapter = null;
@@ -1115,40 +1212,54 @@
       isDirty: function () { return editorRoot.isConnected && editorRoot.dataset.dirty === "1"; },
       save: function () { return clickAndAwaitClean(savePlanButton, function () { return editorRoot.dataset.dirty === "1"; }); },
       discard: function () { delete editorRoot.dataset.dirty; },
-      focus: function () { editorRoot.querySelector("input,textarea").focus(); },
+      focus: function () { focusWorkbenchField(editorRoot.querySelector("input,textarea")); },
     });
   }
   async function populateStartPointSelect() {
     const select = document.getElementById("start-point-select");
     if (!select) return;
+    const submit = select.form.querySelector('button[type="submit"]');
+    select.disabled = true;
+    submit.disabled = true;
     try {
       const [manifestData, startData] = await Promise.all([
         fetchJson(wsUrl("/manifest")),
         fetchJson(wsUrl("/start-point")),
       ]);
-      const chapters = manifestData.chapters || [];
+      const chapters = Array.isArray(manifestData.chapters)
+        ? manifestData.chapters.filter((ch) => ch && typeof ch.chapter_id === "string" && ch.chapter_id)
+        : [];
+      if (!chapters.length) {
+        select.innerHTML = '<option value="">没有可供选择的原文章节</option>';
+        return;
+      }
       const current = (startData.start_point || {}).start_chapter_id ||
         (((startData.start_point || {}).manifest || {}).volume_id) || "";
       const byVolume = new Map();
       for (const ch of chapters) {
-        const volume = ch.volume_id || "unknown";
+        const volume = ch.volume_id || "";
         if (!byVolume.has(volume)) byVolume.set(volume, []);
         byVolume.get(volume).push(ch);
       }
       let html = '<option value="">— 选择续写起点 —</option>';
+      let volumeNo = 0;
       for (const [volume, entries] of byVolume.entries()) {
-        html += '<optgroup label="' + escapeHtml(volume) + '">';
-        html += '<option value="' + escapeHtml(volume) + '">卷末: ' + escapeHtml(volume) + "</option>";
-        for (const ch of entries) {
-          html += '<option value="' + escapeHtml(ch.chapter_id || "") + '">' +
-            escapeHtml(ch.chapter_id || "") + " · " + escapeHtml(ch.title || "") + "</option>";
-        }
+        const label = byVolume.size > 1 ? "第 " + (++volumeNo) + " 卷" : "原文";
+        html += '<optgroup label="' + label + '">';
+        if (volume) html += '<option value="' + escapeHtml(volume) + '">' + label + '末尾</option>';
+        entries.forEach(function (ch, index) {
+          const title = typeof ch.title === "string" && ch.title.trim() ? ch.title.trim() : "第 " + (index + 1) + " 章";
+          html += '<option value="' + escapeHtml(ch.chapter_id) + '">' +
+            (byVolume.size > 1 ? label + " · " : "") + escapeHtml(title) + "</option>";
+        });
         html += "</optgroup>";
       }
       select.innerHTML = html;
       if (current) select.value = current;
+      select.disabled = false;
+      submit.disabled = false;
     } catch (err) {
-      select.innerHTML = '<option>载入失败</option>';
+      select.innerHTML = '<option value="">载入失败，请刷新重试</option>';
     }
   }
   function bindStartPoint() {
@@ -1156,7 +1267,10 @@
     if (!form) return;
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      const value = form.elements.start_point.value;
+      const selected = form.elements.start_point;
+      if (selected.disabled) return;
+      const value = selected.value;
+      const label = selected.selectedOptions[0] && selected.selectedOptions[0].textContent;
       const box = document.getElementById("start-point-status");
       if (!box) return;
       if (!value) {
@@ -1164,13 +1278,17 @@
         return;
       }
       box.innerHTML = '<div class="alert info">正在保存…</div>';
+      setFormSubmitBusy(form, true, "正在保存");
+      selected.disabled = true;
       try {
-        const data = await postJson(wsUrl("/start-point"), { start_point: value });
-        const sp = (data.start_point || {}).start_chapter_id || value;
-        box.innerHTML = '<div class="alert info">已保存起点：' + escapeHtml(sp) + "</div>";
+        await postJson(wsUrl("/start-point"), { start_point: value });
+        box.innerHTML = '<div class="alert info">已保存起点：' + escapeHtml(label) + "</div>";
         await refreshReadiness();
       } catch (err) {
         box.innerHTML = renderErrorCard(err);
+      } finally {
+        selected.disabled = false;
+        setFormSubmitBusy(form, false);
       }
     });
   }
@@ -1611,7 +1729,7 @@
     });
   }
   async function retryJob(job, btn) {
-    if (!job) return;
+    if (!job || isSubmissionUnknown(job) || job.status === "lost" || job.retryable !== true) return;
     if (isPaidNovelJobStep(job.step) && !await confirmPaidRetry(job)) return;
     setControlBusy(btn, true, "处理中");
     try {
@@ -1619,6 +1737,12 @@
       showToast("已重新启动：" + stepLabel(job.step), "info");
       if (data && data.job_id) setTimeout(function () { initJobs(); }, 500);
     } catch (err) {
+      if (err.code === "submission_unknown") {
+        showToast("提交结果待确认，请先刷新任务记录，避免重复计费。", "warn");
+        setControlBusy(btn, false);
+        btn.disabled = true;
+        return;
+      }
       showToast("重试失败：" + errTitle(err), "error");
       setControlBusy(btn, false);
     }
@@ -1678,6 +1802,7 @@
       btn.disabled = true;
       try {
         await postJson(wsUrl("/job/" + jobId + "/cancel"));
+        btn.textContent = "已请求取消";
         showToast("已请求取消，等待当前不可中断步骤结束", "info");
       } catch (err) {
         btn.disabled = false;
@@ -1687,6 +1812,7 @@
   }
   async function pollJob(jobId, box, submit, afterDone) {
     ensureJobCancelDelegate();
+    let liveMetrics = null;
     while (true) {
       let job;
       try {
@@ -1697,7 +1823,7 @@
         setControlBusy(submit, false);
         return;
       }
-      const disposition = jobPollDisposition(job && job.status);
+      const disposition = job && job.job_id === jobId ? jobPollDisposition(job.status) : "invalid";
       if (disposition === "invalid") {
         updateWorkbenchActiveJob(jobId, null);
         renderJobReconcile(box);
@@ -1705,7 +1831,7 @@
         return null;
       }
       updateWorkbenchActiveJob(jobId, job);
-      const pct = Math.round((job.progress || 0) * 100);
+      const pct = Math.max(0, Math.min(100, Math.round(Number(job.progress) * 100) || 0));
       // iter068 (Cluster C): a cancel control + jobs-page link on the live card,
       // so a long run can be stopped from wherever it's polled (workbench /
       // continue), not just the wizard. Honest copy about the cooperative-cancel
@@ -1715,7 +1841,7 @@
       if (typeof job.started_at === "number" && isFinite(job.started_at)) {
         waited = " · 已等待 " + Math.max(0, Math.round(Date.now() / 1000 - job.started_at)) + " 秒";
       }
-      box.innerHTML =
+      const metrics =
         '<div class="kv-list compact">' +
         '<div class="k">任务编号</div><div class="v"><code>' + escapeHtml(jobId) + "</code></div>" +
         '<div class="k">状态</div><div class="v">' + statusBadge(job.status || "?") + "</div>" +
@@ -1723,16 +1849,29 @@
         '<div class="k">进度</div><div class="v">' + pct + "%</div>" +
         "</div>" +
         '<div class="progress"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-        '<div class="form-actions" style="margin-top:8px">' +
-        (disposition === "active" ? '<button type="button" class="btn btn-ghost btn-sm" data-cancel-job="' + escapeHtml(jobId) + '"' + (cancelPending ? " disabled" : "") + ">取消任务</button>" : "") +
-        ' <a class="btn btn-ghost btn-sm" data-leave-guard href="' + wsHref("/jobs") + '">任务页</a>' +
-        "</div>" +
         (cancelPending && disposition === "active"
           ? '<div class="alert warn" style="margin-top:6px">已请求取消 · 当前步骤「' + escapeHtml(currentStepLabel(job.current_step, job.step, job.status)) + "」" + waited + "；最多再等当前一次不可中断调用或本地子进程结束。</div>"
           : "") +
         (job.persistence_degraded === true
           ? '<div class="alert warn" style="margin-top:6px">任务状态的持久化记录不完整；请打开任务页核对。</div>'
           : "");
+      // Keep the live controls in place across polls, including their focus
+      // and any cancellation submitted since the last server snapshot.
+      if (disposition === "active" && liveMetrics && liveMetrics.isConnected) {
+        liveMetrics.innerHTML = metrics;
+        const cancel = box.querySelector("[data-cancel-job]");
+        if (cancel && cancelPending) {
+          cancel.disabled = true;
+          cancel.textContent = "已请求取消";
+        }
+      } else {
+        box.innerHTML = '<div data-job-metrics>' + metrics + '</div>' +
+          '<div class="form-actions" style="margin-top:8px">' +
+          (disposition === "active" ? '<button type="button" class="btn btn-ghost btn-sm" data-cancel-job="' + escapeHtml(jobId) + '"' +
+            (cancelPending ? " disabled>已请求取消" : ">取消任务") + "</button>" : "") +
+          ' <a class="btn btn-ghost btn-sm" data-leave-guard href="' + wsHref("/jobs") + '">任务页</a></div>';
+        liveMetrics = box.querySelector("[data-job-metrics]");
+      }
       if (disposition === "terminal") {
         const partial = job.result_summary && job.result_summary.partial;
         if (partial && partial.chapter) {
@@ -1768,5 +1907,5 @@
   function renderJobReconcile(box) {
     box.innerHTML = '<div class="alert warn">任务状态无法确认，已停止自动刷新。请刷新或前往任务页核对。</div>' +
       '<div class="cluster"><a class="btn btn-secondary btn-sm" data-leave-guard href="' + wsHref("/jobs") + '">打开任务页</a>' +
-      '<a class="btn btn-ghost btn-sm" href="">刷新页面</a></div>';
+      '<button type="button" class="btn btn-ghost btn-sm" data-cta-action="reload">刷新页面</button></div>';
   }

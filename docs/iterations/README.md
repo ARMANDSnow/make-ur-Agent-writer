@@ -132,3 +132,7 @@
 115. [Iteration 171 - 小说 SOP、命令与创作工作台重构](./iteration_171_novel_workflow_refactor.md)
 116. [Iteration 172 - 退役短剧入口与 Aeloon 专用集成](./iteration_172_retire_modules.md)
 117. [Iteration 173 - 导入小说的长线确认与自动连写](./iteration_173_guided_continuation.md)
+118. [Iteration 174 - 小说创作工作台与阅读界面重构](./iteration_174_writing_studio.md)
+119. [Iteration 175 - 桌面写作界面装帧与控件细节](./iteration_175_desktop_details.md)
+120. [Iteration 176 - 创作按钮与书页工具](./iteration_176_action_details.md)
+121. [Iteration 177 - 居中创作入口与桌面工作台](./iteration_177_centered_composer.md)

@@ -10,6 +10,13 @@
   function mountModal(backdrop, opts) {
     opts = opts || {};
     if (_activeModalTeardown) _activeModalTeardown();  // dedup: never stack modals
+    if (_activeModalTeardown) {
+      // A committed operation blocks dismissal. Settle incoming confirmations
+      // as cancelled without replacing the owner of focus and the inert state.
+      if (typeof opts.onClose === "function") opts.onClose();
+      return function () {};
+    }
+    ++leaveGuardSeq;
     const previousActive = document.activeElement;
     function focusables() {
       return Array.prototype.slice.call(backdrop.querySelectorAll(
@@ -17,10 +24,11 @@
       )).filter(function (el) { return el.offsetParent !== null; });
     }
     function onKeyDown(ev) {
+      if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === "Escape") { ev.preventDefault(); close(); return; }
       if (ev.key !== "Tab") return;
       const els = focusables();
-      if (!els.length) return;
+      if (!els.length) { ev.preventDefault(); return; }
       const first = els[0], last = els[els.length - 1];
       const act = document.activeElement;
       if (ev.shiftKey && (act === first || !backdrop.contains(act))) {
@@ -36,6 +44,7 @@
       closed = true;
       document.removeEventListener("keydown", onKeyDown);
       backdrop.remove();
+      if (app && !wasInert) app.inert = false;
       if (_activeModalTeardown === close) _activeModalTeardown = null;
       if (previousActive && typeof previousActive.focus === "function") {
         try { previousActive.focus(); } catch (e) { /* trigger gone — ignore */ }
@@ -46,18 +55,27 @@
       if (typeof opts.onClose === "function") opts.onClose();
     }
     const app = document.querySelector(".app");
+    const wasInert = app && app.inert;
+    if (app) app.inert = true;
     if (app && app.classList.contains("ui-public")) backdrop.classList.add("ui-public");
     if (app && app.classList.contains("ui-novel")) backdrop.classList.add("ui-novel");
     document.body.appendChild(backdrop);
     document.addEventListener("keydown", onKeyDown);
     _activeModalTeardown = close;
     setTimeout(function () {
+      if (closed) return;
       const target = opts.initialFocus || focusables()[0];
       if (target && typeof target.focus === "function") target.focus();
     }, 0);
     return close;
   }
   function confirmPaidAction(options) {
+    return confirmAction(options, true);
+  }
+  window.uiConfirmWizardSwitch = function (action) {
+    return confirmAction({title: "另一份草稿还没保存", action}, false);
+  };
+  function confirmAction(options, paid) {
     options = options || {};
     return new Promise(function (resolve) {
       let settled = false;
@@ -67,14 +85,15 @@
         '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="paid-action-title">' +
         '<div class="modal-header" id="paid-action-title">' + escapeHtml(options.title || "确认生成") + '</div>' +
         '<div class="modal-body"><p>' + escapeHtml(options.action || "将开始一次生成操作。") + '</p>' +
-        (options.metered
+        (!paid ? "" : options.metered
           ? '<div class="alert warn">真实生成按模型用量计费。离线模拟不产生费用。</div>'
           : '<div class="alert warn">启用真实生成服务时，本次操作可能使用人民币额度；离线模式不会使用真实额度。</div>') +
-        '<p>' + escapeHtml(options.preservation || "已有内容会保留；开始后可在任务记录中查看进度或请求取消。") + '</p>' +
+        (paid ? '<p>' + escapeHtml(options.preservation || "已有内容会保留；开始后可在任务记录中查看进度或请求取消。") + '</p>' : '') +
         (options.scope ? '<p><strong>本次范围：</strong>' + escapeHtml(options.scope) + '</p>' : '') +
         '</div><div class="modal-footer">' +
         '<button type="button" class="btn btn-ghost" data-modal-close>取消</button>' +
-        '<button type="button" class="btn btn-paid" data-paid-action-confirm>确认并开始</button>' +
+        (paid ? '<button type="button" class="btn btn-paid" data-paid-action-confirm>确认并开始</button>'
+          : '<button type="button" class="btn btn-primary" data-switch-confirm>只提交当前内容</button>') +
         '</div></div>';
       function finish(value) {
         if (settled) return;
@@ -89,7 +108,7 @@
       backdrop.addEventListener("click", function (ev) {
         if (ev.target === backdrop || ev.target.hasAttribute("data-modal-close")) finish(false);
       });
-      backdrop.querySelector("[data-paid-action-confirm]").addEventListener("click", function () { finish(true); });
+      backdrop.querySelector(paid ? "[data-paid-action-confirm]" : "[data-switch-confirm]").addEventListener("click", function () { finish(true); });
     });
   }
   function paidLimitScope(prefix, limits) {
@@ -113,7 +132,7 @@
       '<p>这一步会把整个作品移到回收站，已有内容会保留，之后仍可恢复。</p>' +
       '<p>为了避免误删，请在下方输入 <strong>' + escapeHtml(name) + '</strong> 以确认。</p>' +
       '<div class="field">' +
-      '<label>作品名称</label>' +
+      '<label for="modal-confirm-input">作品名称</label>' +
       '<input type="text" id="modal-confirm-input" autocomplete="off" placeholder="' +
       escapeHtml(name) + '">' +
       '</div>' +
@@ -126,8 +145,9 @@
       '</div>';
     const input = backdrop.querySelector("#modal-confirm-input");
     const confirmBtn = backdrop.querySelector("#modal-confirm-btn");
+    const cancel = backdrop.querySelector("[data-modal-close]");
     const errBox = backdrop.querySelector("#modal-error");
-    const closeModal = mountModal(backdrop, { initialFocus: input });
+    const closeModal = mountModal(backdrop, { initialFocus: input, canClose: function () { return !input.disabled; } });
     input.addEventListener("input", function () {
       confirmBtn.disabled = input.value !== name;
     });
@@ -137,7 +157,9 @@
       }
     });
     confirmBtn.addEventListener("click", async function () {
-      confirmBtn.disabled = true;
+      if (input.value !== name || input.disabled) return;
+      input.disabled = true;
+      cancel.disabled = true;
       setControlBusy(confirmBtn, true, "正在移除");
       errBox.innerHTML = '<div class="alert info">正在移到回收站；已有内容会保留。</div>';
       try {
@@ -150,6 +172,8 @@
       } catch (err) {
         errBox.innerHTML = renderErrorCard(err);
         setControlBusy(confirmBtn, false);
+        input.disabled = false;
+        cancel.disabled = false;
       }
     });
   }
@@ -170,7 +194,7 @@
     "extract-style": "提取文风",
   };
   function stepLabel(step) {
-    return STEP_LABELS[step] || "未识别步骤";
+    return Object.prototype.hasOwnProperty.call(STEP_LABELS, step) ? STEP_LABELS[step] : "未识别步骤";
   }
   // iter166: ``job.step`` is a stable top-level job id, while
   // ``job.current_step`` is a progress token and may contain bounded dynamic
@@ -198,7 +222,7 @@
       "sync-meta": "整理评审结果", done: "完成当前任务",
       cancelled: "正在取消", timeout: "已到最长等待时间", blocked: "需要补充内容",
     };
-    if (exact[raw]) return exact[raw];
+    if (Object.prototype.hasOwnProperty.call(exact, raw)) return exact[raw];
     if (raw.startsWith("extract:")) return "抽取章节设定";
     if (raw.startsWith("compress:")) return "构建作品知识库";
     if (raw.startsWith("bootstrap:")) return "生成实体提案";
@@ -210,8 +234,7 @@
       if (raw.endsWith("/sync-meta") || raw.endsWith("/finalize")) return "整理评审结果";
       return "撰写章节正文";
     }
-    const parent = STEP_LABELS[String(jobStep || "")];
-    return parent || "任务处理中";
+    return Object.prototype.hasOwnProperty.call(STEP_LABELS, jobStep) ? STEP_LABELS[jobStep] : "任务处理中";
   }
   const PAID_NOVEL_JOB_STEPS = new Set([
     "continuation-prepare", "continuation-write",
@@ -327,6 +350,8 @@
   function ensureLeaveGuardDelegate() {
     if (leaveGuardDelegateBound) return;
     leaveGuardDelegateBound = true;
+    // New edits supersede any earlier intent to leave while checking active jobs.
+    document.addEventListener("input", function () { ++leaveGuardSeq; });
     document.addEventListener("click", function (ev) {
       const link = ev.target && ev.target.closest ? ev.target.closest("a[href]") : null;
       if (!link) return;
@@ -343,6 +368,7 @@
   }
   function requestNavigation(href) {
     if (leaveGuardModalOpen) return;
+    ++leaveGuardSeq; // Invalidate a pending cross-workspace check even on a same-book jump.
     const kind = classifyNavigation(href);
     if (kind === "same-document") { navigateNow(href); return; }
     const dirty = dirtyEditors();
@@ -353,10 +379,15 @@
     }
     continueNavigation(href, kind);
   }
-  function continueNavigation(href, kind) {
-    if (kind === "same-document" || kind === "same-workspace") { navigateNow(href); return; }
+  function continueNavigation(href, kind, discard) {
+    function leave(toast) {
+      if (discard) discard();
+      if (toast) window.setPendingToastAndNavigate(toast, href);
+      else navigateNow(href);
+    }
+    if (kind === "same-document" || kind === "same-workspace") { leave(); return; }
     const seq = ++leaveGuardSeq;
-    checkLeaveGuard(href, seq);
+    checkLeaveGuard(href, seq, leave);
   }
   function showDirtyLeaveModal(href, kind, editors) {
     const backdrop = document.createElement("div");
@@ -376,8 +407,10 @@
     const discardBtn = backdrop.querySelector("[data-discard-dirty]");
     const saveLeaveBtn = backdrop.querySelector("[data-save-dirty-leave]");
     const errorBox = backdrop.querySelector("#dirty-leave-error");
+    let saving = false;
     const closeModal = mountModal(backdrop, {
       initialFocus: stayBtn,
+      canClose: function () { return !saving; },
       onClose: function () {
         leaveGuardModalOpen = false;
         const first = editors[0];
@@ -388,11 +421,14 @@
       if (ev.target === backdrop || ev.target.hasAttribute("data-modal-close")) closeModal();
     });
     discardBtn.addEventListener("click", function () {
-      editors.forEach(function (editor) { if (editor.discard) editor.discard(); });
       closeModal();
-      continueNavigation(href, kind);
+      continueNavigation(href, kind, function () {
+        editors.forEach(function (editor) { if (editor.discard) editor.discard(); });
+      });
     });
     saveLeaveBtn.addEventListener("click", async function () {
+      if (saving) return;
+      saving = true;
       setControlBusy(saveLeaveBtn, true, "正在保存");
       discardBtn.disabled = true;
       stayBtn.disabled = true;
@@ -408,6 +444,7 @@
         }
       } finally {
         workbenchBulkSaving = false;
+        saving = false;
       }
       dirtyEditors().forEach(function (editor) { if (failed.indexOf(editor) === -1) failed.push(editor); });
       if (!failed.length) {
@@ -422,7 +459,7 @@
       saveLeaveBtn.focus();
     });
   }
-  async function checkLeaveGuard(href, seq) {
+  async function checkLeaveGuard(href, seq, leave) {
     let active = [];
     try {
       // iter071 (codex F2): /jobs/active reads the in-memory pool directly, so a
@@ -437,18 +474,18 @@
       });
     } catch (err) {
       if (seq !== leaveGuardSeq) return;
-      window.location.href = href;  // fail open — don't trap the user on a fetch error
+      leave();  // fail open — don't trap the user on a fetch error
       return;
     }
     if (seq !== leaveGuardSeq) return;
     if (!active.length) {
-      window.location.href = href;
+      leave();
       return;
     }
     leaveGuardModalOpen = true;
-    showLeaveGuardModal(href, active);
+    showLeaveGuardModal(href, active, leave);
   }
-  function showLeaveGuardModal(href, activeJobs) {
+  function showLeaveGuardModal(href, activeJobs, leave) {
     const n = activeJobs.length;
     const leaveLabel = leaveDestinationLabel(href);
     // iter071 (codex F5): show Chinese step names (续写正文…), never raw ids.
@@ -484,27 +521,33 @@
     // F3 intent), and the shared helper adds the Tab trap + focus-restore.
     // iter073 (codex E): onClose resets the single-modal guard on every
     // non-navigating close (stay / backdrop / Esc) so future leave clicks work.
+    let cancelling = false;
     const closeModal = mountModal(backdrop, {
       initialFocus: stayBtn,
+      canClose: function () { return !cancelling; },
       onClose: function () { leaveGuardModalOpen = false; },
     });
     backdrop.addEventListener("click", function (ev) {
       if (ev.target === backdrop || ev.target.hasAttribute("data-modal-close")) closeModal();
     });
     leaveBtn.addEventListener("click", function () {
-      window.location.href = href;  // jobs keep running server-side
+      leave();  // jobs keep running server-side
     });
     cancelLeaveBtn.addEventListener("click", async function () {
+      if (cancelling) return;
+      cancelling = true;
+      stayBtn.disabled = leaveBtn.disabled = true;
       cancelLeaveBtn.disabled = true;
       errBox.innerHTML = '<div class="alert info">正在请求取消…</div>';
       // best-effort: a job may finish between the check and the cancel (cancel
       // API returns 409); swallow per-job errors and leave regardless — the
       // user's intent is to navigate away.
-      await Promise.all(activeJobs.map(function (j) {
-        return postJson(wsUrl("/job/" + j.job_id + "/cancel")).catch(function () {});
+      const results = await Promise.all(activeJobs.map(function (j) {
+        if (j.cancel_requested) return true;
+        return postJson(wsUrl("/job/" + encodeURIComponent(j.job_id) + "/cancel")).then(() => true, () => false);
       }));
-      window.setPendingToastAndNavigate(
-        { kind: "info", msg: "已请求取消 " + n + " 个任务" }, href
-      );
+      leave(results.every(Boolean)
+        ? { kind: "info", msg: "已请求取消 " + n + " 个任务" }
+        : { kind: "warn", msg: "部分取消请求未能确认，请在原作品核对任务记录" });
     });
   }

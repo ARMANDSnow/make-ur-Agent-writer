@@ -181,6 +181,9 @@ def public_job_view(job: Dict[str, Any]) -> Dict[str, Any]:
     projected["current_step"] = _public_current_step(
         job.get("current_step"), step=job.get("step")
     )
+    reason = _public_reconciliation_reason(job)
+    if reason is not None:
+        projected["reconciliation_reason"] = reason
     return projected
 
 
@@ -190,8 +193,8 @@ def public_job_view(job: Dict[str, Any]) -> Dict[str, Any]:
 # ``params`` because the jobs-table drawer's "用相同参数重试" button reposts
 # ``{step, params}`` straight from the list object (and jobChapterNumber falls
 # back to params.resume_from) — dropping it would silently retry with empty
-# params. It drops only the internal cancel_* flags, which no list consumer
-# renders. The detail view adds cancel_* for the /job/<id> poll banner. The
+# params. A pending cancellation is shown as a boolean on live jobs only.
+# The detail view adds the reason for the /job/<id> poll banner. The
 # real params-drop is at the **overview** endpoint (public_job_view), the
 # multi-workspace home that otherwise leaked every workspace's POST body.
 # trace_id stays on both as a copy-able correlation id.
@@ -526,12 +529,17 @@ def _public_reconciliation_reason(job: Dict[str, Any]) -> Optional[str]:
 
     if job.get("status") == "lost" and job.get("error") == _WORKER_RESTART_ERROR:
         return "worker_restart"
+    summary = job.get("result_summary")
+    if isinstance(summary, dict) and summary.get("failure_reason") == "submission_unknown":
+        return "submission_unknown"
     return None
 
 
 def public_job_summary_view(job: Dict[str, Any]) -> Dict[str, Any]:
-    """Project for /jobs/recent (sidebar + jobs table) — drops internal cancel_*."""
+    """Project for /jobs/recent without private cancellation details."""
     projected = {key: job.get(key) for key in _PUBLIC_JOB_SUMMARY_FIELDS}
+    if job.get("status") in ("pending", "running") and job.get("cancel_requested") is True:
+        projected["cancel_requested"] = True
     projected["current_step"] = _public_current_step(
         job.get("current_step"), step=job.get("step")
     )
