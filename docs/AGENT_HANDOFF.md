@@ -6,9 +6,9 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 174 / 2026-12-12 |
-| Accepted implementation commit | `cdbed88c7445fa3e70b32cc2ffdf3e1641c26043` |
-| Active iteration | none（iter174 已收官） |
+| 更新时间 | iter 175 / 2026-12-12 |
+| Accepted implementation commit | `3dc52fd76b5cb2b21906bfa6668a667f47c18f01` |
+| Active iteration | none（iter175 已收官） |
 | 产品主线 | 小说原创与导入续写。导入后默认选起点、确认长线、自动连写。保留分步工作台、CLI、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
 | GitHub | [PR #4](https://github.com/ARMANDSnow/make-ur-Agent-writer/pull/4) 已合入 main（`b7dbc99`）。本轮在本地 `codex/iter174-writing-studio`，未推送 |
@@ -30,9 +30,9 @@
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `cdbed88` 上通过 schema v3 / `canonical-novel-mock-offline`，2047 tests / 15 steps / 93 秒，run `bd701becc65343ae948e34e35d6acc2e`，`tracked_scope_clean=true`。
-- **最近本地端到端（`local-e2e`）**　[iter174](iterations/iteration_174_writing_studio.md) 在隔离的本地模拟服务上覆盖 18 页、9 个视口。验证原创、导入、回查和连写、阅读与对照改稿、键盘跳转、取消和恢复。另模拟延迟、部分保存、断线和错配任务。
-- **最近真实模型验证（`provider-validated`，限单章）**　经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
+- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `3dc52fd` 上通过 schema v3 / `canonical-novel-mock-offline`，2047 tests / 15 steps / 92 秒，run `b8c1433b90a14ca78a4cf242fd1cd8da`，`tracked_scope_clean=true`。
+- **最近本地端到端（`local-e2e`）**　[iter175](iterations/iteration_175_desktop_details.md) 在隔离的模拟服务上复核 19 个页面状态与 20 种窗口尺寸。覆盖长书名、短屏侧栏、键盘跳转、合成文件导入、书签、专注阅读、对照改稿及取消确认。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
+- **最近真实模型验证（`provider-validated`，限单章）**　[iter174](iterations/iteration_174_writing_studio.md) 经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
 
 ## Retained Working Memory
 
@@ -122,4 +122,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-12 [iter174](iterations/iteration_174_writing_studio.md) 重构桌面写作界面。首页可继续最近作品，导入后拖动书签选择起点。按 `⌘ K` 或 `Ctrl K` 切换作品和页面，编辑时可并排看细纲。详见[上手指南](product/GETTING_STARTED.md)。
+2026-12-12 [iter175](iterations/iteration_175_desktop_details.md) 打磨桌面扉页、书架、侧栏、书签与对照改稿的视觉细节，修复短窗口导航和分屏书目遮挡。创作路径和确认逻辑不变，操作见[上手指南](product/GETTING_STARTED.md)。
