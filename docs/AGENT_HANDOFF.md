@@ -6,9 +6,9 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 175 / 2026-12-12 |
-| Accepted implementation commit | `3dc52fd76b5cb2b21906bfa6668a667f47c18f01` |
-| Active iteration | none（iter175 已收官） |
+| 更新时间 | iter 176 / 2026-12-12 |
+| Accepted implementation commit | `2336b7e814ab038fb13010908a85eff6c6cc5e7f` |
+| Active iteration | none（iter176 已收官） |
 | 产品主线 | 小说原创与导入续写。导入后默认选起点、确认长线、自动连写。保留分步工作台、CLI、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
 | GitHub | [PR #4](https://github.com/ARMANDSnow/make-ur-Agent-writer/pull/4) 已合入 main（`b7dbc99`）。本轮在本地 `codex/iter174-writing-studio`，未推送 |
@@ -30,8 +30,8 @@
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `3dc52fd` 上通过 schema v3 / `canonical-novel-mock-offline`，2047 tests / 15 steps / 92 秒，run `b8c1433b90a14ca78a4cf242fd1cd8da`，`tracked_scope_clean=true`。
-- **最近本地端到端（`local-e2e`）**　[iter175](iterations/iteration_175_desktop_details.md) 在隔离的模拟服务上复核 19 个页面状态与 20 种窗口尺寸。覆盖长书名、短屏侧栏、键盘跳转、合成文件导入、书签、专注阅读、对照改稿及取消确认。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
+- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `2336b7e` 上通过 schema v3 / `canonical-novel-mock-offline`，2048 tests / 15 steps / 93 秒，run `9948292e2ab0421db97a77f630ce41ab`，`tracked_scope_clean=true`。
+- **最近本地端到端（`local-e2e`）**　[iter176](iterations/iteration_176_action_details.md) 在隔离模拟服务与 Chromium 复核 19 个页面状态与 26 种窗口尺寸。覆盖按钮点击范围、键盘焦点、筛选与等待、导入和书签选章、专注阅读、对照改稿、确认与取消、高对比度和减少动态效果。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
 - **最近真实模型验证（`provider-validated`，限单章）**　[iter174](iterations/iteration_174_writing_studio.md) 经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
 
 ## Retained Working Memory
@@ -122,4 +122,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-12 [iter175](iterations/iteration_175_desktop_details.md) 打磨桌面扉页、书架、侧栏、书签与对照改稿的视觉细节，修复短窗口导航和分屏书目遮挡。创作路径和确认逻辑不变，操作见[上手指南](product/GETTING_STARTED.md)。
+2026-12-12 [iter176](iterations/iteration_176_action_details.md) 重绘扉页按钮、书架切换、筛选、字号和翻页控件，用独立图案区分计费、危险与常规操作，修复品牌链接边角命中和窄屏按钮换行。创作路径和确认逻辑不变，操作见[上手指南](product/GETTING_STARTED.md)。
