@@ -41,8 +41,9 @@ class NovelPhaseDTests(unittest.TestCase):
             chapters = templates.render_workspace_chapters("alpha", ["alpha"])
             detail = templates.render_workspace_chapter_detail("alpha", 2, ["alpha"])
             jobs = templates.render_workspace_jobs("alpha", ["alpha"])
-        for text in ("原文章节", "续写章节", "清除筛选", "最近更新"):
+        for text in ("原文章节", "续写章节", "清除筛选", "章号倒序", "章号正序"):
             self.assertIn(text, chapters)
+        self.assertNotIn("最近更新", chapters)
         for text in ("正文", "编辑", "内容检查", "文字检查", "文风", "修改建议", "保存记录"):
             self.assertIn(text, detail)
         self.assertIn('data-leave-guard', detail)

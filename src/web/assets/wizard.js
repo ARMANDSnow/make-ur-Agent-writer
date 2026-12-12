@@ -3,18 +3,21 @@
   const panelUpload = document.getElementById("panel-upload");
   const panelPremise = document.getElementById("panel-premise");
   const panelProgress = document.getElementById("panel-progress");
-  const typeForm = document.getElementById("type-form");
   const novelForm = document.getElementById("wizard-form");
   const premiseForm = document.getElementById("premise-form");
   const errBox = document.getElementById("upload-error");
   const premiseErrBox = document.getElementById("premise-error");
   const progressBody = document.getElementById("progress-body");
   const modeCard = document.getElementById("wizard-mode-card");
-  const cancelRequestedJobs = new Set();
+  const file = document.getElementById("upload-file");
+  const premise = document.getElementById("premise-text");
+  let expansionReady = false;
+  let confirmingCreation = false;
+  let submitted = false;
   const CTA_ACTIONS = {
     running: {
       title: "任务处理中",
-      hint: "可以离开此页继续浏览；取消会在当前步骤完成后生效。",
+      hint: "可以离开此页继续浏览。若请求取消，当前步骤完成后才会停止。",
     },
     succeeded: {
       title: "导入完成",
@@ -22,11 +25,11 @@
     },
     failed: {
       title: "任务未完成",
-      hint: "当前输入已保留。查看任务说明后，可以回到创建向导重新开始。",
+      hint: "请先查看任务详情，核对本地已导入的内容。",
     },
     aborted: {
       title: "任务已取消",
-      hint: "取消请求已生效；可以重新开始或返回书架。",
+      hint: "取消请求已生效。可以重新开始或返回书架。",
     },
   };
   const WIZARD_STATUS_LABELS = {
@@ -62,6 +65,7 @@
     form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (control) {
       wizardSetBusy(control, busy, label);
     });
+    form.querySelectorAll("input,textarea,[data-back-to-type]").forEach(control => { control.disabled = busy; });
   }
 
   // iter062: self-contained friendly error card for the wizard bundle (the
@@ -86,24 +90,69 @@
       "</div>";
   }
 
-  loadServerMode();
-
-  // Deep-link to the supported novel creation panels.
-  (function applyTypeFromQuery() {
-    var t = new URLSearchParams(location.search || "").get("type");
-    if (!t) return;
-    if (t === "premise") {
-      if (typeForm) { try { typeForm.elements.ws_type.value = "premise"; } catch (e) {} }
-      show(panelPremise);
-    } else if (t === "novel") {
-      show(panelUpload);
-    }
-  })();
-
-  function show(panel) {
+  function show(panel, focus = true) {
     [panelType, panelUpload, panelPremise, panelProgress].forEach((p) => {
       if (p) p.hidden = (p !== panel);
     });
+    if (focus) panel.querySelector("h2").focus();
+  }
+
+  function showFromLocation(focus) {
+    const type = new URLSearchParams(location.search).get("type");
+    show(type === "premise" ? panelPremise : type === "novel" ? panelUpload : panelType, focus);
+  }
+
+  showFromLocation(false);
+  loadServerMode();
+  function hasDraft(form) {
+    const changed = field => !!field.value.trim() && field.value !== field.defaultValue;
+    return changed(form.elements.workspace) || (form === novelForm ? !!file.files.length : changed(premise));
+  }
+  window.addEventListener("beforeunload", event => {
+    if (submitted || (!hasDraft(novelForm) && !hasDraft(premiseForm))) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  function changingPathBlocked() {
+    return confirmingCreation || !!document.querySelector('.wizard-sheet form[aria-busy="true"]');
+  }
+  // Keep unfinished fields in the same document when switching paths.
+  panelType.addEventListener("click", event => {
+    const link = event.target.closest("a[data-create]");
+    if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if (changingPathBlocked()) return;
+    history.pushState({ wizardChoice: true }, "", link.href);
+    showFromLocation(true);
+  });
+  window.addEventListener("popstate", () => {
+    // Once the server has accepted a submission, Back should open a clean
+    // wizard instead of making the old, already-submitted form actionable.
+    if (!panelProgress.hidden) {
+      location.reload();
+      return;
+    }
+    if (!changingPathBlocked()) {
+      showFromLocation(true);
+    }
+  });
+  document.addEventListener("click", event => {
+    if (!event.target.closest("[data-back-to-type]") || changingPathBlocked()) return;
+    if (history.state && history.state.wizardChoice) history.back();
+    else {
+      history.replaceState(null, "", "/wizard");
+      show(panelType);
+    }
+  });
+
+  function syncPremiseSubmitKind() {
+    const paid = premiseForm.elements.expand.checked;
+    const submit = premiseForm.querySelector("button[type=submit]");
+    submit.classList.toggle("btn-paid", paid);
+    submit.classList.toggle("btn-primary", !paid);
+    if (paid) submit.setAttribute("data-ui-action", "paid");
+    else submit.removeAttribute("data-ui-action");
+    submit.disabled = (paid && !expansionReady) || premiseForm.getAttribute("aria-busy") === "true";
   }
 
   async function loadServerMode() {
@@ -112,48 +161,56 @@
       const res = await fetch("/api/preflight");
       const data = await res.json().catch(() => ({}));
       if (!res.ok || typeof data.is_mock !== "boolean") throw new Error("mode_unavailable");
-      const isMock = !!data.is_mock;
-      const pricingKnown = data.pricing_known !== false;
-      modeCard.innerHTML = '<strong>当前运行方式：' + (isMock ? "离线模式" : pricingKnown ? "真实生成" : "真实生成暂不可用") + '</strong>' +
-        '<br><span class="muted">' +
-        (isMock
-          ? "本次不会发送真实请求，也不会使用真实额度。"
-          : pricingKnown
-            ? "开始前请确认本次范围与人民币额度。"
-            : "当前模型缺少可信单价，系统会在首次真实请求前安全阻断；请先到设置中更换模型。") + "</span>";
+      expansionReady = data.is_mock || data.pricing_known === true;
+      modeCard.dataset.state = data.is_mock ? "offline" : expansionReady ? "paid" : "unknown";
+      modeCard.innerHTML = data.is_mock
+        ? "<strong>离线模式</strong>模拟生成，不产生费用"
+        : expansionReady
+          ? "<strong>真实生成</strong>使用模型会发送必要资料并可能产生费用"
+          : '<strong>无法确认单价</strong>请先在<a href="/settings">设置</a>中更换模型或取消自动扩写。';
     } catch (err) {
-      modeCard.innerHTML = '<strong>当前运行方式：暂时无法确认</strong>' +
-        '<br><span class="muted">没有开始创建，也不会自动发起请求。请重新加载页面后再试。</span>';
+      modeCard.dataset.state = "unknown";
+      modeCard.innerHTML = "<strong>运行方式待确认</strong>请重新加载页面，或取消自动扩写后只保存立意。";
     }
+    syncPremiseSubmitKind();
   }
 
-  if (typeForm) {
-    typeForm.addEventListener("submit", function (ev) {
-      ev.preventDefault();
-      const t = typeForm.elements.ws_type.value;
-      if (t === "premise") show(panelPremise);
-      else show(panelUpload);
-    });
-  }
-
-  document.addEventListener("click", function (ev) {
-    if (ev.target.closest("[data-back-to-type]")) {
-      ev.preventDefault();
-      show(panelType);
+  function updateFileLabel() {
+    const choice = file.files[0];
+    const label = document.getElementById("upload-file-label");
+    const help = document.getElementById("upload-file-help");
+    if (!choice) {
+      label.textContent = "选择小说文件，或拖放到这里";
+      help.textContent = "UTF-8 编码的 TXT 或 EPUB，小于 50 MB";
+      file.setCustomValidity("");
+      return;
     }
+    label.textContent = choice.name;
+    const error = !/\.(txt|epub)$/i.test(choice.name) ? "请重新选择 TXT 或 EPUB 文件" :
+      !choice.size ? "文件为空，请重新选择" :
+      choice.size >= 50 * 1024 * 1024 ? "请选择小于 50 MB 的文件" : "";
+    file.setCustomValidity(error);
+    help.textContent = error || (choice.size >= 1024 * 1024
+      ? (choice.size / (1024 * 1024)).toFixed(2) + " MB"
+      : Math.ceil(choice.size / 1024) + " KB") + " · 点击可重新选择";
+  }
+  file.addEventListener("input", updateFileLabel);
+  file.addEventListener("change", updateFileLabel);
+  premise.addEventListener("input", () => {
+    document.getElementById("premise-length").textContent = premise.value.length + " / " + premise.maxLength;
   });
 
   if (progressBody) {
     progressBody.addEventListener("click", async function (ev) {
       const btn = ev.target.closest("[data-cancel-job]");
-      if (!btn) return;
+      if (!btn || btn.disabled) return;
       ev.preventDefault();
       const name = btn.getAttribute("data-workspace") || "";
       const jobId = btn.getAttribute("data-cancel-job") || "";
       if (!name || !jobId) return;
       btn.disabled = true;
       try {
-        const res = await fetch("/api/workspace/" + encodeURIComponent(name) + "/job/" + jobId + "/cancel", {
+        const res = await fetch("/api/workspace/" + encodeURIComponent(name) + "/job/" + encodeURIComponent(jobId) + "/cancel", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -170,10 +227,11 @@
           e.payload = data;
           throw e;
         }
-        cancelRequestedJobs.add(jobId);
+        if (!btn.isConnected) return;
         const notice = document.getElementById("cancel-notice");
-        if (notice) notice.innerHTML = '<div class="alert info">取消请求已发送，等待 worker 响应。</div>';
+        if (notice) notice.innerHTML = '<div class="alert info">取消请求已发送，等待当前步骤结束。</div>';
       } catch (err) {
+        if (!btn.isConnected) return;
         if (!err.status && !err.code) err.code = "network";
         const notice = document.getElementById("cancel-notice");
         if (notice) notice.innerHTML = renderErrorCard(err);
@@ -185,6 +243,15 @@
   if (novelForm) {
     novelForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if (changingPathBlocked()) return;
+      if (hasDraft(premiseForm)) {
+        confirmingCreation = true;
+        try {
+          if (!await window.uiConfirmWizardSwitch("导入成功后，原创开书里尚未提交的作品名和立意会丢失。可以取消本次导入，先返回复制立意。")) return;
+        } finally {
+          confirmingCreation = false;
+        }
+      }
       errBox.innerHTML = "";
       const fd = new FormData(novelForm);
       wizardSetFormBusy(novelForm, true, "正在导入并整理");
@@ -196,11 +263,17 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          errBox.innerHTML = renderErrorCard(data);
+          if (res.status === 409) errBox.textContent = "作品名已被使用，请换一个名字。";
+          else errBox.innerHTML = renderErrorCard(data);
           wizardSetFormBusy(novelForm, false);
           return;
         }
+        submitted = true;
         show(panelProgress);
+        if (!data || data.name !== fd.get("workspace") || typeof data.job_id !== "string" || !data.job_id) {
+          renderWizardReconcile(fd.get("workspace"));
+          return;
+        }
         poll(data.name, data.job_id);
       } catch (err) {
         err.code = err.code || "network";
@@ -213,17 +286,19 @@
   if (premiseForm) {
     const premiseExpand = premiseForm.elements.expand;
     const premiseSubmit = premiseForm.querySelector("button[type=submit]");
-    function syncPremiseSubmitKind() {
-      const paid = !premiseExpand || premiseExpand.checked;
-      premiseSubmit.classList.toggle("btn-paid", paid);
-      premiseSubmit.classList.toggle("btn-primary", !paid);
-      if (paid) premiseSubmit.setAttribute("data-ui-action", "paid");
-      else premiseSubmit.removeAttribute("data-ui-action");
+    // The server can create the book (and start expansion) before the
+    // response is lost. Keep the author's text selectable and block replays.
+    function reconcilePremise(name) {
+      wizardSetFormBusy(premiseForm, false);
+      premiseForm.elements.workspace.readOnly = premise.readOnly = true;
+      premiseExpand.disabled = premiseSubmit.disabled = true;
+      renderWizardReconcile(name, premiseErrBox);
     }
     if (premiseExpand) premiseExpand.addEventListener("change", syncPremiseSubmitKind);
     syncPremiseSubmitKind();
     premiseForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if (changingPathBlocked() || premiseSubmit.disabled) return;
       if (premiseErrBox) premiseErrBox.innerHTML = "";
       const fd = new FormData(premiseForm);
       const payload = {
@@ -232,13 +307,27 @@
         // iter 051a: unchecked checkbox is absent from FormData → false
         expand: fd.get("expand") != null,
       };
-      const submitBtn = premiseForm.querySelector("button[type=submit]");
-      if (payload.expand && !await window.uiConfirmPaidAction({
-        title: "确认从立意创建作品",
-        action: "将根据当前立意生成作品设定。",
-        scope: payload.expand ? "生成结构化立意扩写稿；最多 2 次模型请求；额度上限 1 元；最长等待 15 分钟" : "仅创建作品并保存立意",
-        preservation: "当前输入会保留；开始后可在工作台查看和编辑结果。",
-      })) return;
+      if (!payload.premise) {
+        premiseErrBox.textContent = "请先写下故事立意。";
+        premise.focus();
+        return;
+      }
+      const other = hasDraft(novelForm) ? "导入续写里尚未提交的作品名和文件选择将丢失，本地文件不受影响。" : "";
+      confirmingCreation = true;
+      try {
+        if (payload.expand) {
+          if (!expansionReady || !await window.uiConfirmPaidAction({
+            title: "确认从立意创建作品",
+            action: "将根据当前立意生成作品设定。真实生成会把立意发送给模型服务。",
+            scope: "生成一份立意扩写稿，最多 2 次模型请求，额度上限 1 元，最长等待 15 分钟。",
+            preservation: "立意会保留。开始后可在工作台查看和编辑结果。" + other,
+          })) return;
+        } else if (other && !await window.uiConfirmWizardSwitch(other)) {
+          return;
+        }
+      } finally {
+        confirmingCreation = false;
+      }
       wizardSetFormBusy(premiseForm, true, "正在创建原创故事");
       try {
         const res = await fetch("/api/wizard/premise-start", {
@@ -251,18 +340,34 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) {
-          if (premiseErrBox) premiseErrBox.innerHTML = renderErrorCard(data);
+          if (payload.expand && res.status >= 500) {
+            reconcilePremise(payload.workspace);
+            return;
+          }
+          if (res.status === 409) premiseErrBox.innerHTML = '已有同名作品，请先到<a href="/library" target="_blank" rel="noopener">书架</a>核对创建和扩写结果，避免重复提交。';
+          else premiseErrBox.innerHTML = renderErrorCard(data);
           wizardSetFormBusy(premiseForm, false);
+          syncPremiseSubmitKind();
           return;
         }
+        if (!data || data.name !== payload.workspace) {
+          reconcilePremise(payload.workspace);
+          return;
+        }
+        submitted = true;
         window.setPendingToastAndNavigate(
           { kind: "info", msg: "已创建：" + data.name + "，进入工作台" },
           "/w/" + encodeURIComponent(data.name) + "/workbench"
         );
       } catch (err) {
+        if (payload.expand) {
+          reconcilePremise(payload.workspace);
+          return;
+        }
         err.code = err.code || "network";
         if (premiseErrBox) premiseErrBox.innerHTML = renderErrorCard(err);
         wizardSetFormBusy(premiseForm, false);
+        syncPremiseSubmitKind();
       }
     });
   }
@@ -271,7 +376,7 @@
   async function poll(name, jobId) {
     while (true) {
       try {
-        const res = await fetch("/api/workspace/" + encodeURIComponent(name) + "/job/" + jobId);
+        const res = await fetch("/api/workspace/" + encodeURIComponent(name) + "/job/" + encodeURIComponent(jobId));
         const job = await res.json().catch(() => null);
         if (!res.ok || !job || typeof job !== "object") {
           renderWizardReconcile(name);
@@ -279,7 +384,7 @@
           return;
         }
         const disposition = wizardJobPollDisposition(job.status);
-        if (disposition === "invalid") {
+        if (disposition === "invalid" || job.status === "lost" || job.job_id !== jobId) {
           renderWizardReconcile(name);
           wizardSetFormBusy(novelForm, false);
           return;
@@ -302,23 +407,36 @@
     if (["succeeded", "blocked", "failed", "aborted", "lost", "budget_exceeded"].indexOf(status) >= 0) return "terminal";
     return "invalid";
   }
-  function renderWizardReconcile(name) {
+  function renderWizardReconcile(name, target) {
     const jobsHref = "/w/" + encodeURIComponent(name) + "/jobs";
-    progressBody.innerHTML = '<div class="alert warn">任务状态无法确认，已停止自动刷新。请刷新或前往任务页核对。</div>' +
-      '<div class="cluster"><a class="btn btn-secondary" href="' + jobsHref + '">查看任务页</a>' +
-      '<a class="btn btn-ghost" href="">刷新页面</a></div>';
+    const newTab = target ? ' target="_blank" rel="noopener"' : '';
+    const notice = target ? "创建结果待确认。" : "任务状态无法确认，已停止自动刷新。";
+    (target || progressBody).innerHTML = '<div class="alert warn">' + notice + '请先查看任务记录，核对创建结果，避免重复提交。</div>' +
+      '<div class="cluster"><a class="btn btn-secondary" href="' + jobsHref + '"' + newTab + '>查看任务页</a>' +
+      '<a class="btn btn-ghost" href="/library"' + newTab + '>返回书架</a></div>';
   }
   function renderProgress(job, name, jobId) {
-    const pct = Math.round((job.progress || 0) * 100);
-    progressBody.innerHTML =
-      '<div class="kv-list compact">' +
-      '<div class="k">状态</div><div class="v">' + escapeHtml(wizardStatusLabel(job.status)) + "</div>" +
-      '<div class="k">当前步骤</div><div class="v">任务处理中</div>' +
-      '<div class="k">进度</div><div class="v">' + pct + "%</div>" +
-      '<div class="k">任务编号</div><div class="v"><code>' + escapeHtml(job.job_id) + "</code></div>" +
-      "</div>" +
-      '<div class="progress" style="margin-top:12px"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-      renderWizardActions(job, name, jobId);
+    const pct = Math.min(100, Math.max(0, Math.round(job.progress * 100) || 0));
+    // Updating the progress meter must not replace a focused cancel button.
+    const stage = wizardJobPollDisposition(job.status);
+    if (progressBody.dataset.stage !== stage) {
+      progressBody.dataset.stage = stage;
+      progressBody.innerHTML =
+        '<div class="wizard-progress-title"><strong>《' + escapeHtml(name) + '》</strong>' +
+        '<span role="status"></span></div>' +
+        '<progress aria-label="导入进度" max="100"></progress>' + renderWizardActions(job, name, jobId);
+    }
+    const status = progressBody.querySelector('[role="status"]');
+    const label = wizardStatusLabel(job.status) + " · " + pct + "%";
+    if (status.textContent !== label) status.textContent = label;
+    progressBody.querySelector("progress").value = pct;
+    if (stage === "active" && job.cancel_requested) {
+      const cancel = progressBody.querySelector("[data-cancel-job]");
+      if (cancel && !cancel.disabled) {
+        cancel.disabled = true;
+        document.getElementById("cancel-notice").textContent = "取消请求已发送，等待当前步骤结束。";
+      }
+    }
   }
   function renderWizardActions(job, name, jobId) {
     const status = job.status || "pending";
@@ -330,15 +448,13 @@
     const jobsHref = workspaceHref + "jobs";
     const continueHref = workspaceHref + "continue";
     const chaptersHref = workspaceHref + "chapters";
-    const err = job.error ? '<div class="alert error">任务没有完成；当前输入和已生成内容会保留。请查看任务记录后重试。</div>' : "";
     let buttons = "";
     if (group === "running") {
       buttons =
         '<a class="btn btn-ghost" href="/library">继续浏览书架</a>' +
         '<a class="btn btn-secondary" href="' + jobsHref + '">查看任务</a>' +
         '<button type="button" class="btn btn-danger" data-workspace="' + escapeHtml(name) +
-        '" data-cancel-job="' + escapeHtml(jobId) + '"' +
-        (cancelRequestedJobs.has(jobId) ? " disabled" : "") + ">取消任务</button>";
+        '" data-cancel-job="' + escapeHtml(jobId) + '">取消任务</button>';
     } else if (group === "succeeded") {
       buttons =
         '<a class="btn btn-primary" href="' + workspaceHref + 'continuation">选择起点并拟走向</a>' +
@@ -356,10 +472,7 @@
     return '<div class="wizard-progress-actions">' +
       '<div class="alert ' + (group === "failed" ? "error" : group === "aborted" ? "warn" : "info") + '">' +
       '<strong>' + escapeHtml(cfg.title) + '</strong><br>' + escapeHtml(cfg.hint) + "</div>" +
-      '<div id="cancel-notice">' +
-      (cancelRequestedJobs.has(jobId) && group === "running" ? '<div class="alert info">取消请求已发送，等待当前步骤结束。</div>' : "") +
-      "</div>" +
-      err +
+      '<div id="cancel-notice" role="status"></div>' +
       '<div class="cluster">' + buttons + "</div>" +
       "</div>";
   }

@@ -1,6 +1,9 @@
   // ===== page: plan viewer ==============================================
   async function initPlan() {
     bindHashTabs();
+    await loadPlanPage();
+  }
+  async function loadPlanPage() {
     const chBox = document.querySelector('[data-plan-pane="chapters"]');
     const olBox = document.querySelector('[data-plan-pane="outline"]');
     const dcBox = document.querySelector('[data-plan-pane="decisions"]');
@@ -17,8 +20,8 @@
       renderDecisions(dcBox, data.decisions || {});
     } catch (err) {
       if (chBox) chBox.innerHTML = renderErrorCard(err);
-      if (olBox) olBox.innerHTML = "";
-      if (dcBox) dcBox.innerHTML = "";
+      if (olBox) olBox.innerHTML = renderErrorCard(err);
+      if (dcBox) dcBox.innerHTML = renderErrorCard(err);
     }
   }
   function planConsistencyNotice(consistency) {
@@ -41,36 +44,58 @@
     // iter 053a: outline↔start-point staleness warning (audit A5).
     const outlineWarn = planConsistencyNotice(data.outline_consistency);
     box.innerHTML =
-      '<span class="badge no-dot">续写起点 ' + escapeHtml(plan.start_chapter_id || "尚未设置") + '</span>' +
-      '<span class="badge no-dot">已写 ' + safePublicCount(drafts.length) + ' / 计划 ' + (target == null ? "状态待确认" : target) + '</span>' +
+      (plan.start_chapter_id ? '<span class="badge no-dot plan-anchor">续写起点已记录</span>' : "") +
+      '<span class="badge no-dot">已写 ' + safePublicCount(drafts.length) + ' 章' + (target == null ? "" : ' · 计划 ' + target + ' 章') + '</span>' +
       outlineWarn;
+    const anchor = box.querySelector(".plan-anchor");
+    if (!anchor || typeof plan.start_chapter_id !== "string") return;
+    fetchJson(wsUrl("/manifest")).then(function (data) {
+      if (!anchor.isConnected || !Array.isArray(data.chapters)) return;
+      const index = data.chapters.findIndex((chapter) => chapter && chapter.chapter_id === plan.start_chapter_id);
+      if (index < 0) return;
+      const title = data.chapters[index].title;
+      anchor.textContent = "续写起点 · " + (typeof title === "string" && title.trim() ? title.trim() : "原文章节 " + (index + 1));
+    }).catch(function () { /* A missing title must not block plan editing. */ });
+  }
+  // Legacy saved plans may have zero-padded chapter numbers. Only normalized
+  // integers can reach links, editable chapter keys or the chapter picker.
+  function planChapterNumber(item) {
+    let number = item && item.chapter_no;
+    if (typeof number === "string" && /^\d{1,4}$/.test(number)) number = Number(number);
+    return Number.isSafeInteger(number) && number > 0 && number <= 9999 ? number : 0;
   }
   let planPageData = null;
   function renderPlanChapters(box, plan, draftChapters, draftVerdicts) {
     if (!box) return;
-    const chapters = Array.isArray(plan && plan.chapters) ? plan.chapters.filter(function (item) { return item && typeof item === "object" && !Array.isArray(item); }) : [];
+    const chapters = Array.isArray(plan && plan.chapters) ? plan.chapters.filter(planChapterNumber) : [];
     const arc = typeof (plan && plan.overall_arc) === "string" ? plan.overall_arc.slice(0, 4000) : "";
     if (!chapters.length) {
-      box.innerHTML = '<p class="muted">尚无章节计划。先在「续写」里生成一份。</p>';
+      box.innerHTML = emptyState("还没有章节计划", "完成大纲后，可以在创作工作台为各章安排情节。",
+        '<a class="btn btn-secondary" href="' + wsHref("/workbench") + '">前往创作工作台</a>');
       return;
     }
     const draftArr = Array.isArray(draftChapters) ? draftChapters : [];
     const draftSet = new Set(draftArr.map((n) => Number(n)));
+    const first = chapters.find(ch => !draftSet.has(planChapterNumber(ch))) || chapters[0];
     const arcHtml = arc
-      ? '<div class="alert info" style="margin-bottom:16px"><strong>整体走向：</strong>' + escapeHtml(arc) + '</div>'
+      ? '<div class="plan-arc"><h2>整体走向</h2><p>' + escapeHtml(arc) + '</p></div>'
+      : '';
+    const jump = chapters.length > 1
+      ? '<label class="plan-jump">跳至章节<select id="plan-jump"><option value="">选择章节</option>' +
+        chapters.map(c => '<option value="' + planChapterNumber(c) + '">第 ' + planChapterNumber(c) + ' 章 ' +
+          escapeHtml(typeof c.title === "string" ? c.title.slice(0, 48) : "") + '</option>').join("") + '</select></label>'
       : '';
     const cards = chapters.map(function (c) {
-      const no = Number.isSafeInteger(Number(c.chapter_no)) && Number(c.chapter_no) > 0 ? Number(c.chapter_no) : 0;
-      if (!no) return "";
+      const no = planChapterNumber(c);
       const written = draftSet.has(no);
       const verdict = draftVerdicts && draftVerdicts[String(no)];
       const head =
-        '<div class="card-header" style="align-items:flex-start">' +
-        '<div><h3><small>第 ' + no + ' 章</small>' + escapeHtml(typeof c.title === "string" ? c.title.slice(0, 160) : "未命名章节") + '</h3></div>' +
-        '<div class="cluster">' +
+        '<summary class="card-header"><span class="plan-title"><small>第 ' + no + ' 章</small>' +
+        escapeHtml(typeof c.title === "string" && c.title.trim() ? c.title.slice(0, 160) : "未命名章节") + '</span>' +
+        '<span class="cluster">' +
         (written ? '<span class="badge ready">已写</span>' : '<span class="badge no-dot">未写</span>') +
-        (written && verdict ? verdictBadge(verdict) : '') +
-        '</div></div>';
+        (written && verdict ? '<span class="chapter-verdict">评审记录 ' + verdictBadge(verdict) + '</span>' : '') +
+        '</span></summary>';
       const events = (Array.isArray(c.key_events) ? c.key_events.filter(function (item) { return typeof item === "string"; }) : []).map(function (e) {
         return '<li>' + escapeHtml(e) + '</li>';
       }).join("");
@@ -78,18 +103,30 @@
         return '<span class="badge no-dot">' + escapeHtml(r) + '</span>';
       }).join(" ");
       const body =
-        '<div class="card-body">' +
-        (c.opening_scene ? '<p><strong>开场：</strong>' + escapeHtml(c.opening_scene) + '</p>' : '') +
-        (events ? '<div><strong>关键事件</strong><ul>' + events + '</ul></div>' : '') +
-        (rels ? '<div><strong>涉及关系</strong><div class="cluster" style="margin-top:6px">' + rels + '</div></div>' : '') +
-        (c.ending_hook ? '<p><strong>结尾钩子：</strong>' + escapeHtml(c.ending_hook) + '</p>' : '') +
-        (c.plot_purpose ? '<p class="muted"><strong>定位：</strong>' + escapeHtml(c.plot_purpose) + '</p>' : '') +
-        (c.target_chinese_chars ? '<p class="muted">目标字数：' + escapeHtml(String(c.target_chinese_chars)) + '</p>' : '') +
-        '<div class="form-actions"><button type="button" class="btn btn-secondary" data-plan-page-edit="' + no + '">编辑章节计划</button></div>' +
+        '<div class="card-body"><dl class="plan-notes">' +
+        (c.plot_purpose ? '<dt>本章作用</dt><dd>' + escapeHtml(c.plot_purpose) + '</dd>' : '') +
+        (c.opening_scene ? '<dt>开场</dt><dd>' + escapeHtml(c.opening_scene) + '</dd>' : '') +
+        (events ? '<dt>关键事件</dt><dd><ol>' + events + '</ol></dd>' : '') +
+        (rels ? '<dt>涉及关系</dt><dd class="cluster">' + rels + '</dd>' : '') +
+        (c.ending_hook ? '<dt>结尾</dt><dd>' + escapeHtml(c.ending_hook) + '</dd>' : '') +
+        (c.target_chinese_chars ? '<dt>目标字数</dt><dd>' + escapeHtml(String(c.target_chinese_chars)) + '</dd>' : '') +
+        '</dl><div class="form-actions">' +
+        (written ? '<a class="btn btn-ghost" href="' + wsHref("/chapter/" + no) + '">阅读正文</a>' : '') +
+        '<button type="button" class="btn btn-secondary" data-plan-page-edit="' + no + '">编辑章节计划</button></div>' +
         '</div>';
-      return '<div class="card plan-entry">' + head + body + '</div>';
+      return '<details class="card plan-entry" data-plan-chapter="' + no + '"' + (c === first ? ' open' : '') + '>' + head + body + '</details>';
     }).join("");
-    box.innerHTML = arcHtml + cards;
+    box.innerHTML = arcHtml + jump + cards;
+    const select = document.getElementById("plan-jump");
+    if (select) select.addEventListener("change", function () {
+      const number = Number(select.value);
+      const section = box.querySelector('[data-plan-chapter="' + number + '"]');
+      if (!section) return;
+      section.open = true;
+      section.querySelector("summary").focus();
+      section.scrollIntoView({ block: "start" });
+      select.value = "";
+    });
     box.querySelectorAll("[data-plan-page-edit]").forEach(function (button) {
       button.addEventListener("click", function () { openPlanPageEditor(Number(button.dataset.planPageEdit), button); });
     });
@@ -97,14 +134,17 @@
   function focusPlanEditButton(chapterNo) {
     setTimeout(function () {
       const target = document.querySelector('[data-plan-page-edit="' + chapterNo + '"]');
-      if (target) target.focus();
+      if (target) {
+        target.closest("details").open = true;
+        target.focus();
+      }
     }, 0);
   }
   function openPlanPageEditor(chapterNo, trigger) {
     const box = document.querySelector('[data-plan-pane="chapters"]');
     const chapters = Array.isArray(planPageData && planPageData.plan && planPageData.plan.chapters)
       ? planPageData.plan.chapters : [];
-    const chapter = chapters.find(function (item) { return Number(item.chapter_no) === chapterNo; });
+    const chapter = chapters.find(function (item) { return planChapterNumber(item) === chapterNo; });
     if (!box || !chapter) return;
     function value(id) { const el = document.getElementById(id); return el ? el.value.trim() : ""; }
     function listValue(id) { return value(id).split("\n").map(function (item) { return item.trim(); }).filter(Boolean); }
@@ -153,7 +193,7 @@
         if (unregisterDirty) unregisterDirty();
         const invalidated = Array.isArray(result.written_chapters_invalidated) ? result.written_chapters_invalidated : [];
         showToast(invalidated.length ? "章节计划已保存；相关内容检查状态需要更新" : "章节计划已保存", "info");
-        await initPlan();
+        await loadPlanPage();
         focusPlanEditButton(chapterNo);
         return true;
       } catch (err) {
@@ -171,7 +211,11 @@
       isDirty: function () { return form.isConnected && form.dataset.dirty === "1"; },
       save: savePlanPage,
       discard: function () { form.dataset.dirty = "0"; },
-      focus: function () { form.focus(); },
+      focus: function () {
+        if (!form.isConnected) return;
+        if (box.hidden) document.querySelector('.tab[data-tab="chapters"]').click();
+        document.getElementById("plan-page-title").focus();
+      },
     });
   }
   function renderOutlineMarkdown(box, md) {

@@ -503,16 +503,38 @@ def render_workspace_search_page(name: str) -> Tuple[int, str, bytes]:
 
 
 def render_workspace_chapter_detail(name: str, chapter: str) -> Tuple[int, str, bytes]:
+    identity = paths.probe_workspace_identity(name)
     guard = _workspace_html_guard_novel_only(name)
     if guard:
         return guard
+    if identity is None or not paths.workspace_identity_matches(identity):
+        return _html(404, "<h1>404</h1><p>workspace not found</p>")
     try:
         chapter_no = int(chapter)
     except ValueError:
         return _html(400, "<h1>400</h1><p>chapter must be an integer</p>")
     if chapter_no < 1 or chapter_no > 9999:
         return _html(400, "<h1>400</h1><p>chapter out of range</p>")
-    return _html(200, templates.render_workspace_chapter_detail(name, chapter_no, list_workspaces()))
+    # The reader only needs the names of adjacent final drafts. Reusing
+    # /drafts here would read the entire book and all its review records.
+    adjacent = {
+        f"chapter_{n:02d}.md": n for n in (chapter_no - 1, chapter_no + 1)
+        if 1 <= n <= 9999
+    }
+    try:
+        found = workspace_files.list_regular_names(
+            name, "outputs/drafts", accept=adjacent.__contains__,
+        )
+    except OSError:
+        found = []  # Optional navigation never grants access to an unsafe path.
+    if not paths.workspace_identity_matches(identity) or _public_workspace_type(name) != "novel":
+        return _html(404, "<h1>404</h1><p>workspace not found</p>")
+    html = templates.render_workspace_chapter_detail(
+        name, chapter_no, list_workspaces(), adjacent_chapters=[adjacent[f] for f in found],
+    )
+    if not paths.workspace_identity_matches(identity):
+        return _html(404, "<h1>404</h1><p>workspace not found</p>")
+    return _html(200, html)
 
 
 def render_workspace_reviews_page(name: str) -> Tuple[int, str, bytes]:
@@ -3007,6 +3029,7 @@ _ROUTES: List[Tuple[str, "re.Pattern[str]", Handler]] = [
     ("GET", re.compile(r"^/library/?$"), lambda **_: render_index()),
     ("GET", re.compile(r"^/trash/?$"), lambda **_: render_trash_page()),
     ("GET", re.compile(r"^/static/app\.css$"), lambda **_: render_static_css()),
+    ("GET", re.compile(r"^/static/crane\.webp$"), lambda **_: (200, "image/webp", static.frontispiece())),
     ("GET", re.compile(r"^/static/app\.js$"), lambda **_: render_static_js()),
     ("GET", re.compile(r"^/static/wizard\.js$"), lambda **_: render_static_wizard_js()),
     # Legacy /workspace/<name> → 301 to /w/<name>/

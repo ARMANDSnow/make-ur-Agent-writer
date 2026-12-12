@@ -166,14 +166,28 @@
     }, opts || {}));
   }
   async function postModelRun(url, payload) {
-    return _fetchWrapped(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Model-Action-Intent": "run-v1",
-      },
-      body: JSON.stringify(payload || {}),
-    });
+    try {
+      const data = await _fetchWrapped(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Model-Action-Intent": "run-v1",
+        },
+        body: JSON.stringify(payload || {}),
+      });
+      if (!data || typeof data.job_id !== "string" || !/^[a-f0-9]{32}$/.test(data.job_id)) {
+        throw new Error("unconfirmed_job");
+      }
+      return data;
+    } catch (err) {
+      throw modelSubmissionError(err);
+    }
+  }
+  function modelSubmissionError(err) {
+    if (err.status >= 400 && err.status < 500 && err.status !== 408) return err;
+    const uncertain = new Error("submission_unknown");
+    uncertain.code = "submission_unknown";
+    return uncertain;
   }
   function wsUrl(suffix) {
     return "/api/workspace/" + encodeURIComponent(ws) + suffix;
@@ -268,7 +282,7 @@
       });
       overlay.addEventListener("click", function () { closeSidebar(true); });
       sidebar.addEventListener("click", function (ev) {
-        if (ev.target.closest("a")) closeSidebar(false);
+        if (ev.target.closest("[data-sidebar-close], a")) closeSidebar(true);
       });
     }
     if (topbarToggle && topbarActions) {
@@ -290,27 +304,26 @@
         } else closeTopbarMenu(true);
       });
       document.addEventListener("click", function (ev) {
-        if (!ev.target.closest(".topbar-actions-wrap")) closeTopbarMenu(false);
+        if (!topbarActions.classList.contains("open")) return;
+        if (!ev.target.closest(".topbar-actions-wrap") || ev.target.closest(".topbar-actions a")) closeTopbarMenu(true);
       });
     }
     document.addEventListener("keydown", function (ev) {
-      if (ev.key === "Escape") {
+      if (ev.key === "Escape" && !ev.isComposing && !_activeModalTeardown) {
         closeSidebar(true);
         closeTopbarMenu(true);
       }
     });
     window.addEventListener("resize", function () {
-      if (window.innerWidth > 768) {
-        closeSidebar(false);
-        closeTopbarMenu(false);
-      }
+      if (window.innerWidth > 960) closeSidebar(false);
+      if (window.innerWidth > 768 && topbarActions && topbarActions.classList.contains("open")) closeTopbarMenu(false);
     });
     ensureLeaveGuardDelegate();
   }
   function statusBadge(status) {
     const raw = String(status || "blocked");
     const token = raw.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40) || "blocked";
-    const cls = token === "submission_unknown" ? "unknown" : token;
+    const cls = token === "submission_unknown" || !Object.prototype.hasOwnProperty.call(STATUS_LABELS, raw.toLowerCase()) ? "unknown" : token;
     return '<span class="badge ' + escapeHtml(cls) + '">' + escapeHtml(statusLabel(raw)) + "</span>";
   }
   const STATUS_LABELS = {
@@ -324,7 +337,7 @@
   };
   function statusLabel(status) {
     const raw = String(status || "").toLowerCase();
-    return STATUS_LABELS[raw] || "状态待确认";
+    return Object.prototype.hasOwnProperty.call(STATUS_LABELS, raw) ? STATUS_LABELS[raw] : "状态待确认";
   }
   function verdictBadge(verdict) {
     if (!verdict) return '<span class="badge no-dot">—</span>';
@@ -371,6 +384,11 @@
   function historicalJobStatus(status) {
     return ["lost", "failed", "blocked", "aborted", "budget_exceeded"].indexOf(status || "") >= 0;
   }
+  function isSubmissionUnknown(job) {
+    return !!job && (job.status === "submission_unknown" ||
+      job.reconciliation_reason === "submission_unknown" ||
+      job.result_summary?.failure_reason === "submission_unknown");
+  }
   function ctaConfig(kind, fallback) {
     const base = CTA_ACTIONS[kind] || {};
     return {
@@ -402,11 +420,13 @@
         return;
       }
       if (action === "scroll_to_start_point") {
-        scrollAndFocus("start-point-form", "start_point");
+        if (document.getElementById("start-point-form")) scrollAndFocus("start-point-form", "start_point");
+        else requestNavigation(ws ? wsHref("/continue") + "#start-point-form" : "/library");
         return;
       }
       if (action === "run_plan_chapters") {
-        scrollAndFocus("plan-form", "target_chapters");
+        if (document.getElementById("plan-form")) scrollAndFocus("plan-form", "target_chapters");
+        else gotoStage("stage-plan-card", "plan-chapters-form");
         return;
       }
       if (action === "retry_write_book") {
@@ -594,8 +614,11 @@
   // page (workbench), else navigate to the workbench with the anchor (continue
   // page has no stage cards). Centralizes the cross-page "go fix it" routing.
   function gotoStage(cardId, formId) {
-    const el = document.getElementById(formId) || document.getElementById(cardId);
+    const el = document.getElementById(cardId) || document.getElementById(formId);
     if (el) {
+      if (el.tagName === "DETAILS") el.open = true;
+      const target = el.querySelector("summary, input:not(:disabled), button:not(:disabled)");
+      if (target) target.focus({ preventScroll: true });
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
@@ -638,7 +661,7 @@
     network: { code: "network", title: "连不上本地服务", cause: "本地服务可能没在运行，或端口被占用。请确认服务已启动后重试。", actions: [{ label: "刷新重试", action: "reload" }] },
     timeout: { code: "timeout", title: "请求超时", cause: "服务端响应太慢，任务可能仍在后台长跑。可去任务页查看进度。", actions: [{ label: "去任务页", action: "go_jobs" }] },
     bad_json: { code: "bad_json", title: "返回数据异常", cause: "服务端返回的内容不是预期格式，刷新后通常即可恢复。", actions: [{ label: "刷新重试", action: "reload" }] },
-    submission_unknown: { code: "submission_unknown", title: "模型请求未完成，结果待确认", cause: "为避免重复生成，系统没有自动重试。请回到工作台核对是否出现新草稿；确认没有后，再由你决定是否重新开始。", actions: [{ label: "回到工作台核对", action: "go_workbench" }] },
+    submission_unknown: { code: "submission_unknown", title: "模型请求未完成，结果待确认", cause: "服务可能已接收请求，系统没有自动重试。请先核对任务记录和实际用量，避免重复计费。", actions: [{ label: "核对任务记录", action: "go_jobs" }] },
     provider_unavailable: { code: "provider_unavailable", title: "模型服务暂时不可用", cause: "本次生成没有完成。请稍后再试，或在设置中更换模型连接。", actions: [{ label: "回到工作台", action: "go_workbench" }] },
     request_limit_exhausted: { code: "request_limit_exhausted", title: "模型请求次数已达上限", cause: "任务已停止，不会继续请求。请缩小生成范围或调整上限后再开始。", actions: [{ label: "调整生成设置", action: "go_workbench" }] },
     context_too_large: { code: "context_too_large", title: "本次输入内容过长", cause: "模型无法接收当前上下文。请缩小生成范围或精简素材后再开始。", actions: [{ label: "调整生成设置", action: "go_workbench" }] },

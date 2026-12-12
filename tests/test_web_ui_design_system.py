@@ -41,23 +41,22 @@ def _visible_text(html: str) -> str:
 
 
 class WebDesignSystemTests(unittest.TestCase):
-    def test_semantic_light_tokens_are_exact(self) -> None:
+    def test_print_palette_and_semantic_action_roles(self) -> None:
         css = static.CSS_BODY
         for name, value in {
-            "--ui-page-bg": "#FBF7F0",
-            "--ui-card-bg": "#FFFEFB",
-            "--ui-primary-bg": "#E6EFE9",
-            "--ui-paid-bg": "#F8E7D3",
-            "--ui-danger-bg": "#F4DCD2",
-            "--ui-text": "#2A2520",
-            "--ui-text-muted": "#5C544A",
-            "--ui-brand-text": "#2E5343",
-            "--ui-danger-text": "#A8533D",
-            "--ui-focus-ring": "#3F6B5A",
+            "--paper": "#faf8f3",
+            "--surface": "#fffefa",
+            "--ink": "#202b35",
+            "--muted": "#656962",
+            "--accent": "#ad3828",
+            "--focus": "#176682",
+            "--ui-primary-bg": "var(--accent)",
+            "--ui-paid-bg": "#f5e4c9",
+            "--ui-danger-bg": "var(--sienna-soft)",
         }.items():
             self.assertIn(f"{name}: {value};", css)
 
-    def test_public_novel_buttons_are_light_and_at_least_44px(self) -> None:
+    def test_public_novel_buttons_have_distinct_roles_and_at_least_44px(self) -> None:
         css = static.CSS_BODY
         self.assertIn(":where(.ui-public, .ui-novel) .btn {", css)
         self.assertRegex(css, r"\.ui-novel\) \.btn \{[^}]*min-height: 44px;[^}]*min-width: 44px;")

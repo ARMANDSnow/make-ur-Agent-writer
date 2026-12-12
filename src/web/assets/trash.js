@@ -15,16 +15,16 @@
           typeof entry.original_name === "string";
       }) : [];
       if (!entries.length) {
-        box.innerHTML = emptyState("回收站是空的", "目前没有已删除的作品。", "");
+        box.innerHTML = emptyState("回收站是空的", "从书架移除的小说会暂存在这里。", "");
         return;
       }
       const rows = entries.map(function (e) {
         return (
           '<article class="trash-card">' +
-          '<div><p class="eyebrow ornament">已删除作品</p><h2>' + escapeHtml(e.original_name) + '</h2></div>' +
+          renderBookCover(e.original_name) +
+          '<div><p class="eyebrow ornament">仍可恢复</p><h2>' + escapeHtml(e.original_name) + '</h2></div>' +
           '<dl class="trash-meta">' +
           '<div><dt>移入回收站</dt><dd>' + escapeHtml(publicDateLabel(e.deleted_at)) + '</dd></div>' +
-          '<div><dt>当前状态</dt><dd>仍可恢复</dd></div>' +
           '</dl>' +
           '<div class="cluster trash-actions">' +
           '<button class="btn btn-secondary" data-trash-restore="' + escapeHtml(e.entry) +
@@ -69,14 +69,17 @@
       '<button type="button" class="btn btn-secondary" id="modal-restore-btn">确认恢复</button></div></div>';
     const btn = backdrop.querySelector("#modal-restore-btn");
     const err = backdrop.querySelector("#modal-restore-error");
-    const close = mountModal(backdrop, { initialFocus: btn });
+    const cancel = backdrop.querySelector("[data-modal-close]");
+    const close = mountModal(backdrop, { initialFocus: btn, canClose: function () { return !btn.disabled; } });
     backdrop.addEventListener("click", function (ev) {
       if (ev.target === backdrop || ev.target.hasAttribute("data-modal-close")) close();
     });
     btn.addEventListener("click", async function () {
       setControlBusy(btn, true, "正在恢复");
+      cancel.disabled = true;
       try {
         const data = await postJson("/api/trash/" + encodeURIComponent(entry) + "/restore", {});
+        setControlBusy(btn, false);
         close();
         showToast("已恢复作品：《" + data.restored_to + "》", "info");
         await reloadTrashList();
@@ -85,6 +88,7 @@
           "恢复没有完成", "作品仍在回收站中。请检查是否已有同名作品，再重新尝试。", ""
         );
         setControlBusy(btn, false);
+        cancel.disabled = false;
       }
     });
   }
@@ -120,6 +124,7 @@
       if (ev.target === backdrop || ev.target.hasAttribute("data-modal-close")) close();
     });
     btn.addEventListener("click", async function () {
+      if (committed || input.value !== originalName) return;
       committed = true;
       input.disabled = true;
       cancel.disabled = true;

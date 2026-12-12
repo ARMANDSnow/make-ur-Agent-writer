@@ -34,7 +34,7 @@ Dragon Raja AI Continuer 是面向任意小说的原创与续写研究项目。�
 
 ## 工程铁律
 
-1. **凭据安全**：看到疑似真实凭据立即停止。不得主动读写 `.env`；日志、错误和公开 job 投影不得泄露凭据、完整 prompt 或签名 URL。
+1. **凭据安全**：意外发现疑似真实凭据立即停止。用户主动提供且明确授权当次使用时，仅限指定服务和用途，用后不保留。不得主动读写 `.env`。凭据不得回显或写入命令行、文件、日志、错误、公开 job 投影或提交。日志、错误和公开 job 投影也不得泄露完整 prompt 或签名 URL。
 2. **版权边界**：不得主动读取、写入或提交 `小说txt/`、私有样本与原文片段。示例文件只放 schema 和 `<用户填写>` 占位符。
 3. **测试隔离**：单测必须是 mock；任何让 `unittest discover` 触发真模型的改动都是 bug。
 4. **Graceful degrade**：可选的 style examples、global facts、entity graph、continuation anchor 缺失时，mock 裸仓库仍须跑通。

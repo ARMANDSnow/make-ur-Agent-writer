@@ -6,22 +6,24 @@
 
   function buildSnippet(snippet) {
     const frag = document.createDocumentFragment();
-    const text = String((snippet && snippet.text) || "");
+    // Python supplies code-point offsets. UTF-16 indices would split a
+    // supplementary Han character or emoji preceding a match.
+    const text = Array.from(String((snippet && snippet.text) || ""));
     const offs = (snippet && Array.isArray(snippet.offsets)) ? snippet.offsets : [];
     let cursor = 0;
     for (let i = 0; i < offs.length; i++) {
       const pair = offs[i];
       if (!Array.isArray(pair) || pair.length < 2) continue;
       const start = pair[0], end = pair[1];
-      if (typeof start !== "number" || typeof end !== "number") continue;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) continue;
       if (start < cursor || end > text.length || start >= end) continue;  // 越界防御
-      if (start > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, start)));
+      if (start > cursor) frag.appendChild(document.createTextNode(text.slice(cursor, start).join("")));
       const mark = document.createElement("mark");
-      mark.appendChild(document.createTextNode(text.slice(start, end)));
+      mark.appendChild(document.createTextNode(text.slice(start, end).join("")));
       frag.appendChild(mark);
       cursor = end;
     }
-    if (cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor)));
+    if (cursor < text.length) frag.appendChild(document.createTextNode(text.slice(cursor).join("")));
     return frag;
   }
 
@@ -54,14 +56,19 @@
     }
     const action = document.createElement("a");
     action.className = "btn btn-secondary search-hit-open";
-    if (source === "draft" && Number.isSafeInteger(Number(hit.chapter_no)) && Number(hit.chapter_no) > 0) {
+    if (source === "draft" && Number.isSafeInteger(hit.chapter_no) && hit.chapter_no > 0) {
       action.href = wsHref("/chapter/" + Number(hit.chapter_no));
+      action.textContent = "打开";
+      action.setAttribute("aria-label", "打开第 " + hit.chapter_no + " 章");
     } else if (source === "kb") {
-      action.href = wsHref("/plan");
+      action.href = wsHref("/workbench#stage-prepare-card");
+      action.textContent = "前往设定";
+    } else if (source === "original") {
+      action.href = wsHref("/chapters?source=source");
+      action.textContent = "查看原文目录";
     } else {
-      action.href = wsHref("/chapters");
+      return card;
     }
-    action.textContent = "打开";
     card.appendChild(action);
     return card;
   }
@@ -72,6 +79,7 @@
     const summary = document.getElementById("search-summary");
     const sourcesBox = document.getElementById("search-sources");
     const clearButton = document.getElementById("search-clear");
+    const submit = document.getElementById("search-submit");
     if (!input || !box || !summary) return;
     let timer = null, seq = 0;
 
@@ -111,11 +119,11 @@
       summary.textContent = "";
       const active = selectedSources();
       syncUrl(q, active);
-      if (!q) { showEmpty("输入关键词开始检索", "支持跨章定位实体、伏笔与关键词。"); return; }
+      if (!q) { showEmpty("输入关键词开始检索", "查找人物的初次登场，或回看一条伏笔出现过的章节。"); return; }
       // iter076（codex 低风险项）：单字自动检索扫描面大——防抖路径要求 ≥2 字，
       // Enter 显式检索仍允许单字。
-      if (!fromEnter && q.length < 2) {
-        showEmpty("再输入一个字，或按 Enter 直接检索", "单字检索范围较大，自动检索需至少 2 字。");
+      if (!fromEnter && Array.from(q).length < 2) {
+        showEmpty("再输入一个字，或点击搜索", "查找单个字也可以直接按回车。");
         return;
       }
       if (!active.length) { showEmpty("请选择检索范围", "勾选上方原文 / 续写 / 知识库其中之一。"); return; }
@@ -142,8 +150,8 @@
         return;
       }
       // iter076：total_matches 现在是截断前全局真实数，截断提示注明展示面。
-      let s = "共 " + (data.total_matches || 0) + " 处命中 · " + hits.length + " 个单元";
-      if (data.truncated) s += "（结果较多，已截断：仅展示前 " + hits.length + " 个单元的片段）";
+      let s = "共找到 " + safePublicCount(data.total_matches) + " 处，显示 " + hits.length + " 条结果";
+      if (data.truncated) s += "（仅展示部分内容）";
       summary.textContent = s;
       const frag = document.createDocumentFragment();
       hits.forEach(function (h) { frag.appendChild(renderSearchHit(h)); });
@@ -151,11 +159,20 @@
       box.appendChild(frag);
     }
 
-    function debouncedRun() { clearTimeout(timer); timer = setTimeout(run, 250); }  // 250ms 防抖
+    let composing = false;
+    function debouncedRun() {
+      ++seq;  // Invalidate the previous response during the debounce window too.
+      clearTimeout(timer);
+      if (!composing) timer = setTimeout(run, 250);
+    }
+    function searchNow() { clearTimeout(timer); run(true); }
+    input.addEventListener("compositionstart", function () { composing = true; ++seq; clearTimeout(timer); });
+    input.addEventListener("compositionend", function () { composing = false; debouncedRun(); });
     input.addEventListener("input", debouncedRun);
     input.addEventListener("keydown", function (e) {
-      if (e.key === "Enter") { clearTimeout(timer); run(true); }
+      if (e.key === "Enter" && !e.isComposing && !composing && e.keyCode !== 229) searchNow();
     });
+    if (submit) submit.addEventListener("click", searchNow);
     if (sourcesBox) sourcesBox.addEventListener("change", debouncedRun);   // 勾选变即重渲（含防抖）
     if (clearButton) clearButton.addEventListener("click", function () {
       clearTimeout(timer); ++seq; input.value = "";
@@ -187,59 +204,94 @@
     if (!box) return;
     box.innerHTML = skeleton(6);
     try {
-      const [drafts, manifest, reviews] = await Promise.all([
+      const [drafts, manifest] = await Promise.all([
         fetchJson(wsUrl("/drafts")),
         fetchJson(wsUrl("/manifest")),
-        fetchJson(wsUrl("/reviews")).catch(() => ({ chapters: [] })),
       ]);
-      const reviewByCh = new Map();
-      for (const r of (reviews.chapters || [])) reviewByCh.set(r.chapter, r);
-      renderChapters(box, Array.isArray(drafts.drafts) ? drafts.drafts : [], Array.isArray(manifest.chapters) ? manifest.chapters : [], reviewByCh);
+      const entries = Array.isArray(drafts.drafts) ? drafts.drafts : [];
+      const titles = new Map();
+      if (entries.some(d => d && d.variant === "final")) {
+        // Draft summaries and review results do not carry titles. A plan
+        // heading is a lookup aid only, never a claim about the saved text.
+        const data = await fetchJson(wsUrl("/plan")).catch(() => null);
+        const chapters = data && data.plan && data.plan.chapters;
+        if (Array.isArray(chapters) && !(data.outline_consistency && data.outline_consistency.stale)) {
+          for (const plan of chapters) {
+            const number = planChapterNumber(plan);
+            if (number && typeof plan.title === "string") {
+              titles.set(number, plan.title.trim().slice(0, 120));
+            }
+          }
+        }
+      }
+      renderChapters(box, entries, Array.isArray(manifest.chapters) ? manifest.chapters : [], titles);
     } catch (err) {
       box.innerHTML = renderErrorCard(err);
     }
     bindChapterFilter();
   }
-  function renderChapters(box, drafts, manifest, reviewByCh) {
+  function renderChapters(box, drafts, manifest, titles) {
     if (!drafts.length && !manifest.length) {
       box.innerHTML = emptyState(
         "还没有章节",
-        "上传一本书并完成流水线后，章节会出现在这里。",
-        ""
+        "开始写作后，可以在这里找到每一份已保存的正文。",
+        '<a class="btn btn-secondary" href="' + wsHref("/") + '">回作品概览</a>'
       );
       return;
     }
     const rows = [];
     for (const d of drafts) {
-      const r = reviewByCh.get(d.chapter) || {};
-      const chapterNo = Number.isInteger(Number(d.chapter)) && Number(d.chapter) > 0 ? Number(d.chapter) : 0;
-      if (!chapterNo) continue;
+      if (!d || !["final", "partial"].includes(d.variant)) continue;
+      const chapterNo = d.chapter;
+      if (!Number.isSafeInteger(chapterNo) || chapterNo < 1 || chapterNo > 9999) continue;
       const id = "第 " + chapterNo + " 章";
-      const title = typeof r.title === "string" && r.title.trim() ? r.title.trim().slice(0, 120) : id;
       const isPartial = d.variant === "partial";
-      const detailHref = isPartial ? wsUrl("/draft/" + chapterNo + "?variant=partial") : "/w/" + encodeURIComponent(ws) + "/chapter/" + chapterNo;
-      const state = isPartial ? "需要处理" : statusLabel(d.review_verdict || d.verdict || "unknown");
-      const updated = publicDateLabel(typeof d.updated_at === "string" ? d.updated_at : "");
+      const title = !isPartial && titles.get(chapterNo);
+      const detailHref = wsHref("/chapter/" + chapterNo);
+      const state = isPartial ? '<span class="badge warn">临时稿</span>'
+        : d.needs_human_review ? '<span class="badge warn">需复核</span>'
+        : '<span class="chapter-verdict">评审记录 ' + verdictBadge(d.review_verdict || d.verdict) + '</span>';
       rows.push(
-        '<article class="chapter-item" data-chapter-item data-source="drafts" data-number="' + chapterNo + '" data-title="' + escapeHtml(title) + '" data-id="' + escapeHtml(id) + '">' +
-        '<div class="chapter-item-main"><div class="cluster"><span class="badge no-dot badge-novel">续写章节</span>' + statusBadge(isPartial ? "blocked" : (d.review_verdict || d.verdict || "unknown")) + '</div>' +
-        '<h2>' + escapeHtml(title) + '</h2><p class="muted">' + escapeHtml(id) + ' · ' + escapeHtml(String(safePublicCount(d.chars))) + ' 字</p></div>' +
-        '<dl class="chapter-item-meta"><div><dt>来源</dt><dd>续写章节</dd></div><div><dt>状态</dt><dd>' + escapeHtml(state) + '</dd></div><div><dt>更新时间</dt><dd>' + escapeHtml(updated) + '</dd></div></dl>' +
-        '<div class="chapter-item-action">' + (isPartial
-          ? '<a class="btn btn-secondary" href="' + detailHref + '">查看临时内容</a>'
-          : '<a class="btn btn-primary" href="' + detailHref + '">打开章节</a>') + '</div></article>'
+        '<article class="chapter-item" data-chapter-item data-source="drafts" data-number="' + chapterNo + '" data-title="' + escapeHtml(title || "") + '">' +
+        '<div class="chapter-item-main"><h2>' + id + '</h2>' +
+        (title ? '<p class="muted">细纲题名 · ' + escapeHtml(title) + '</p>' : '') + '</div>' +
+        '<span class="chapter-length">' + (isPartial ? '临时内容' : '正文草稿') + ' · ' + safePublicCount(d.chars).toLocaleString("zh-CN") + ' 字</span>' +
+        state + (isPartial
+          ? '<details class="partial-preview"><summary>查看临时内容</summary><div role="status" aria-live="polite"></div></details>'
+          : '<div class="chapter-item-action"><a class="btn btn-ghost" href="' + detailHref + '#edit" aria-label="编辑第 ' + chapterNo + ' 章">编辑</a>' +
+            '<a class="btn btn-secondary" href="' + detailHref + '" aria-label="打开章节 · 第 ' + chapterNo + ' 章">打开章节</a></div>') + '</article>'
       );
     }
     manifest.forEach(function (ch, index) {
       const title = typeof ch.title === "string" && ch.title.trim() ? ch.title.trim().slice(0, 120) : "原文章节 " + (index + 1);
       rows.push(
-        '<article class="chapter-item source" data-chapter-item data-source="source" data-number="' + (index + 1) + '" data-title="' + escapeHtml(title) + '" data-id="原文章节">' +
-        '<div class="chapter-item-main"><div class="cluster"><span class="badge no-dot">原文章节</span><span class="badge no-dot">只读</span></div><h2>' + escapeHtml(title) + '</h2><p class="muted">' + escapeHtml(String(safePublicCount(ch.char_count))) + ' 字</p></div>' +
-        '<dl class="chapter-item-meta"><div><dt>来源</dt><dd>原文章节</dd></div><div><dt>状态</dt><dd>只读</dd></div><div><dt>更新时间</dt><dd>随原文导入</dd></div></dl>' +
-        '<div class="chapter-item-action"><span class="btn btn-ghost" aria-disabled="true">原文只读</span></div></article>'
+        '<article class="chapter-item source" data-chapter-item data-source="source" data-number="' + (index + 1) + '" data-title="' + escapeHtml(title) + '">' +
+        '<div class="chapter-item-main"><h2>' + escapeHtml(title) + '</h2></div>' +
+        '<span class="chapter-length">原文 · ' + safePublicCount(ch.char_count).toLocaleString("zh-CN") + ' 字</span>' +
+        '<span class="badge no-dot">只读</span></article>'
       );
     });
     box.innerHTML = '<div class="chapter-items" id="chapters-data-table">' + rows.join("") + '</div><div id="chapters-empty-filter" hidden></div>';
+    // A partial draft is a read-only preview. Never send the user to a raw
+    // API response containing failure metadata, or to the final draft editor.
+    box.querySelectorAll(".partial-preview").forEach(function (fold) {
+      const chapter = fold.closest("[data-chapter-item]").dataset.number;
+      const body = fold.querySelector('[role="status"]');
+      let loaded = false;
+      fold.addEventListener("toggle", async function () {
+        if (!fold.open || loaded) return;
+        loaded = true;
+        body.textContent = "正在读取临时稿…";
+        try {
+          const data = await fetchJson(wsUrl("/draft/" + chapter + "?variant=partial"));
+          if (data.variant !== "partial" || data.chapter !== Number(chapter) || typeof data.content !== "string") throw new Error();
+          body.textContent = data.content || "临时稿暂无内容。";
+        } catch {
+          loaded = false;
+          body.textContent = "临时稿读取失败，收起后再展开即可重试。";
+        }
+      });
+    });
   }
   function bindChapterFilter() {
     const search = document.getElementById("chapter-search");
@@ -247,20 +299,33 @@
     const sort = document.getElementById("chapter-sort");
     const clear = document.getElementById("chapter-clear-filter");
     const live = document.getElementById("chapter-filter-status");
-    let mode = "all";
+    let mode = new URLSearchParams(location.search).get("source") === "source" ? "source" : "all";
+    const parent = document.getElementById("chapters-data-table");
+    const items = Array.from(document.querySelectorAll("[data-chapter-item]"));
+    let order = "";
     function apply() {
       const q = (search && search.value || "").trim().toLowerCase();
-      const items = Array.from(document.querySelectorAll("[data-chapter-item]"));
-      if (sort && sort.value === "number") items.sort(function (a, b) { return Number(a.dataset.number) - Number(b.dataset.number); });
-      else items.sort(function (a, b) { return Number(b.dataset.number) - Number(a.dataset.number); });
-      const parent = document.getElementById("chapters-data-table");
-      items.forEach(function (item) { if (parent) parent.appendChild(item); });
+      const number = /^(?:第\s*)?(\d+)\s*章?$/.exec(q);
+      toggles.forEach(function (toggle) {
+        const selected = toggle.dataset.mode === mode;
+        toggle.classList.toggle("active", selected);
+        toggle.setAttribute("aria-pressed", String(selected));
+      });
+      if (parent && sort && sort.value !== order) {
+        order = sort.value;
+        const direction = order === "number" ? 1 : -1;
+        // Keep author drafts together above the separate source numbering.
+        items.sort(function (a, b) {
+          if (a.dataset.source !== b.dataset.source) return a.dataset.source === "drafts" ? -1 : 1;
+          return direction * (Number(a.dataset.number) - Number(b.dataset.number));
+        });
+        items.forEach(function (item) { parent.appendChild(item); });
+      }
       let shown = 0;
       items.forEach((tr) => {
         const isSource = tr.dataset.source === "source";
         const title = (tr.dataset.title || "").toLowerCase();
-        const id = (tr.dataset.id || "").toLowerCase();
-        const matchesQuery = !q || title.includes(q) || id.includes(q);
+        const matchesQuery = number ? Number(tr.dataset.number) === Number(number[1]) : !q || title.includes(q);
         let matchesMode = true;
         if (mode === "drafts") matchesMode = !isSource;
         else if (mode === "source") matchesMode = isSource;
@@ -273,15 +338,14 @@
         empty.hidden = shown !== 0;
         empty.innerHTML = shown ? "" : emptyState("没有符合条件的章节", "当前条件：" + (q ? "关键词“" + q + "”；" : "") + ({ all: "全部来源", drafts: "续写章节", source: "原文章节" }[mode] || "全部来源"), '<button type="button" class="btn btn-secondary" data-clear-chapter-filter>清除筛选</button>');
       }
-      if (live) live.textContent = "显示 " + shown + " 个章节。";
+      if (live) live.textContent = items.length ? "显示 " + shown + " / " + items.length + " 条目录" : "";
     }
     if (search) search.addEventListener("input", apply);
     if (sort) sort.addEventListener("change", apply);
     function reset() {
       if (search) search.value = "";
       mode = "all";
-      toggles.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === "all"); });
-      if (sort) sort.value = "newest";
+      if (sort) sort.value = "descending";
       apply();
       if (search) search.focus();
     }
@@ -289,8 +353,6 @@
     document.addEventListener("click", function (ev) { if (ev.target.closest("[data-clear-chapter-filter]")) reset(); });
     toggles.forEach((btn) => {
       btn.addEventListener("click", () => {
-        toggles.forEach((b) => b.classList.remove("active"));
-        btn.classList.add("active");
         mode = btn.dataset.mode || "all";
         apply();
       });
@@ -312,6 +374,7 @@
   async function initChapterDetail() {
     bindHashTabs();
     bindLintJump();
+    bindReaderTools();
     const num = window.CHAPTER_NO;
     if (!num) return;
     bindChapterReference(num);
@@ -321,6 +384,62 @@
     } catch (err) {
       renderChapterDetailLoadError(err);
     }
+  }
+  // Only typography is shared across chapters. Focus is transient and never
+  // moves or copies the live editor, so the draft snapshot remains valid.
+  function bindReaderTools() {
+    const root = document.querySelector(".chapter-tabs");
+    const smaller = document.getElementById("reader-smaller");
+    const larger = document.getElementById("reader-larger");
+    const output = document.getElementById("reader-size");
+    const leading = document.getElementById("reader-leading");
+    const focus = document.getElementById("reader-focus");
+    if (!root || !smaller || !larger || !output || !leading || !focus) return;
+    const storageKey = "novel-reader-type-v1";
+    const sizes = [16, 18, 20, 22, 24];
+    let size = 18;
+    try {
+      const stored = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      if (stored && sizes.includes(stored.size)) size = stored.size;
+      if (stored && ["tight", "normal", "loose"].includes(stored.leading)) leading.value = stored.leading;
+    } catch { /* Unavailable storage never blocks loading a chapter. */ }
+    function updateType(persist) {
+      root.style.setProperty("--reader-size", size / 16 + "rem");
+      root.dataset.leading = leading.value;
+      output.textContent = String(size);
+      smaller.disabled = size === sizes[0];
+      larger.disabled = size === sizes[sizes.length - 1];
+      if (persist) {
+        try { localStorage.setItem(storageKey, JSON.stringify({ size: size, leading: leading.value })); }
+        catch { /* Use this chapter's in-memory setting. */ }
+      }
+    }
+    updateType(false);
+    smaller.addEventListener("click", function () { size = Math.max(sizes[0], size - 2); updateType(true); });
+    larger.addEventListener("click", function () { size = Math.min(sizes[sizes.length - 1], size + 2); updateType(true); });
+    leading.addEventListener("change", function () { updateType(true); });
+    function setFocus(active) {
+      document.body.classList.toggle("chapter-focus", active);
+      focus.setAttribute("aria-pressed", String(active));
+      focus.querySelector("span").textContent = active ? "退出专注" : "专注";
+      root.querySelectorAll(".page-turns a[rel]").forEach(function (link) {
+        link.search = active ? "?focus=1" : "";
+      });
+      const here = new URL(location.href);
+      if (active) here.searchParams.set("focus", "1");
+      else here.searchParams.delete("focus");
+      history.replaceState(null, "", here.pathname + here.search + here.hash);
+    }
+    if (new URLSearchParams(location.search).get("focus") === "1") setFocus(true);
+    focus.addEventListener("click", function () {
+      setFocus(!document.body.classList.contains("chapter-focus"));
+    });
+    window.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape" || ev.isComposing || ev.keyCode === 229 || ev.defaultPrevented || ev.repeat ||
+          !document.body.classList.contains("chapter-focus") ||
+          document.querySelector('dialog[open], .modal-backdrop, [aria-modal="true"]')) return;
+      setFocus(false);
+    });
   }
   function bindChapterReference(num) {
     const fold = document.getElementById("chapter-reference");
@@ -426,6 +545,7 @@
       const submitted = captureEditSnapshot(area);
       ++chapterDetailRequest;
       const res = await putJson(wsUrl("/draft/" + num), { content: content, expected_sha256: area.dataset.version });
+      if (!res || typeof res.draft_sha256 !== "string" || !res.draft_sha256) throw new Error("unconfirmed_draft");
       area.dataset.version = res.draft_sha256;
       if (!acknowledgeEditSnapshot(submitted)) { saveState("已保存提交时的正文；仍有新的修改尚未保存", "warn"); return null; }
       return res;
@@ -453,15 +573,25 @@
       isDirty: function () { return area.isConnected && area.dataset.dirty === "1"; },
       save: area._saveBeforeLeave,
       discard: function () { delete area.dataset.dirty; },
-      focus: function () { area.focus(); },
+      focus: function () {
+        if (document.getElementById("tab-edit").hidden) document.querySelector('.tab[data-tab="edit"]').click();
+        area.focus();
+      },
     });
+    async function reloadSavedDraft() {
+      try {
+        await refreshChapterDetail(num);
+      } catch {
+        const message = "正文已保存，但阅读页和检查记录未能刷新。请保留编辑内容，稍后重新加载核对。";
+        if (!area.dataset.dirty) saveState(message, "warn");
+        showToast(message, "warn");
+      }
+    }
     saveBtn.addEventListener("click", async function () {
       setControlBusy(saveBtn, true, "正在保存");
       const saved = await area._saveBeforeLeave();
       setControlBusy(saveBtn, false);
-      if (saved) {
-        await refreshChapterDetail(num);
-      }
+      if (saved) await reloadSavedDraft();
     });
     saveReviewBtn.addEventListener("click", async function () {
       if (!area.value.trim()) {
@@ -479,6 +609,7 @@
       setControlBusy(saveReviewBtn, true, "正在保存");
       saveState("正在保存", "busy");
       let draftSaved = false;
+      let reviewAccepted = false;
       try {
         const res = await saveDraft();
         if (!res) return;
@@ -488,13 +619,18 @@
           step: "review-chapter",
           params: Object.assign({ chapter: Number(num) }, NOVEL_STAGE_LIMITS["write-book"]),
         });
-        await pollJob(job.job_id, statusBox, null, async function () {
-          await refreshChapterDetail(num);
-        });
+        if (!job || !job.job_id) throw new Error("unconfirmed_review");
+        reviewAccepted = true;
+        await pollJob(job.job_id, statusBox, null, reloadSavedDraft);
       } catch (err) {
-        saveState(draftSaved
-          ? "已保存，但检查没有开始。可以再次选择重新检查。"
-          : "没有保存成功。编辑内容仍保留，请重试。", draftSaved ? "warn" : "error");
+        if (!draftSaved) {
+          saveState("无法确认保存结果。编辑内容仍保留，请先核对正文。", "error");
+        } else if (!reviewAccepted && err.status >= 400 && err.status < 500 && err.status !== 408) {
+          saveState("已保存，但检查没有开始。请先检查任务记录与运行条件。", "warn");
+        } else {
+          saveState("正文已保存，检查结果待确认。请先核对任务记录，避免重复提交。", "warn");
+          if (statusBox) statusBox.insertAdjacentHTML("beforeend", ' <a href="' + wsHref("/jobs") + '">查看任务记录</a>');
+        }
       } finally {
         saveBtn.disabled = false;
         setControlBusy(saveReviewBtn, false);
@@ -542,7 +678,7 @@
     setTimeout(function () {
       const target = _findReadingLine(line);
       if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      target.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth", block: "center" });
       _highlightReadingLine(target);
     }, 50);
   }
@@ -639,14 +775,15 @@
     const head = document.getElementById("chapter-meta-bar");
     if (head) {
       const rewriteCount = safeOptionalCount(meta.rewrite_count);
-      const charCount = safeOptionalCount(meta.chinese_char_count);
+      // Match /drafts (Python len on the current file). A past review can
+      // still refer to the previous manuscript after a manual edit.
+      const charCount = Array.from(data.content).length.toLocaleString("zh-CN");
       head.innerHTML =
-        verdictBadge(meta.verdict || review.verdict) +
+        (meta.needs_human_review === true ? '<span class="badge warn">需复核</span>' : verdictBadge(meta.verdict || review.verdict)) +
         styleDriftBadge(meta.style_drift) +
         styleRewriteBadge(meta) +
         '<span class="badge no-dot">重写 ' + (rewriteCount == null ? "—" : rewriteCount) + " 次</span>" +
-        '<span class="badge no-dot">' + (charCount == null ? "—" : charCount) + " 字</span>" +
-        (meta.needs_human_review === true ? '<span class="badge warn">需复核</span>' : "");
+        '<span class="badge no-dot" title="当前保存稿，含标点和空白">' + charCount + " 字</span>";
     }
     // edit tab — populate unless the user is mid-edit (mirrors outline-md)
     if (editArea && !editArea.dataset.dirty && (editArea.dataset.loaded !== "1" || document.activeElement !== editArea)) {
@@ -705,7 +842,7 @@
                 '<span class="severity ' + escapeHtml((it.severity || "").toLowerCase()) + '">' +
                 escapeHtml({ low: "提示", info: "提示", mid: "注意", warn: "注意", high: "重要", error: "重要" }[String(it.severity || "").toLowerCase()] || "状态待确认") + '</span>' +
                 '<span>' + escapeHtml(typeof it.message === "string" ? it.message : "此处需要检查") + '</span>' +
-                (anchorLine != null ? '<span class="anchor">第 ' + anchorLine + ' 行</span>' : '') +
+                (anchorLine != null ? '<button type="button" class="btn btn-ghost anchor" aria-label="前往正文第 ' + anchorLine + ' 行">第 ' + anchorLine + ' 行</button>' : '') +
                 '</li>';
             }).join("") +
             "</ul>" +
