@@ -22,33 +22,16 @@ body:is([data-page="settings"], [data-page="trash"]) .page { max-width: 1180px; 
   align-items: center;
   gap: 12px;
   color: var(--ink);
-  font: bold 22px/1.5 var(--font-serif);
+  font: 600 20px/1.5 var(--font-sans);
 }
 .public-mode-summary strong::before {
   content: "";
-  width: 7px;
-  height: 7px;
-  margin-left: 4px;
-  background: var(--bronze);
-  box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--rule);
-  transform: rotate(45deg);
+  width: 8px;
+  height: 8px;
+  background: var(--clay);
+  border-radius: 50%;
 }
-.preferences-sheet .card-header {
-  justify-content: flex-start;
-  padding-block: 21px;
-  background: linear-gradient(105deg, #f6f1e5, transparent);
-  border-radius: var(--radius-2) var(--radius-2) 0 0;
-}
-.preferences-sheet .card-header::before {
-  content: "";
-  width: 14px;
-  height: 27px;
-  align-self: flex-start;
-  margin-top: -21px;
-  background: var(--accent);
-  clip-path: var(--ribbon-end);
-  pointer-events: none;
-}
+.preferences-sheet .card-header { justify-content: flex-start; padding-block: 21px; }
 .preferences-sheet .card-header .badge { margin-left: auto; }
 .preferences-sheet .card-body { padding-block: 0; }
 .preferences-sheet .card-footer { align-items: center; justify-content: space-between; padding-block: 18px; }
@@ -66,7 +49,6 @@ body:is([data-page="settings"], [data-page="trash"]) .page { max-width: 1180px; 
   right: 0;
   margin: 0;
   background: #8f9085;
-  box-shadow: inset 0 0 0 1px rgb(53 41 18 / 14%), inset 0 2px 4px var(--shadow-ink);
   border-radius: 20px;
   transition: background-color .16s ease;
 }
@@ -133,14 +115,11 @@ body[data-page="continue"] .page { max-width: 1150px; }
   display: grid;
   place-items: center;
   height: 44px;
-  font: 24px Georgia, var(--font-serif);
-  font-style: italic;
-  color: var(--accent-hover);
-  background: var(--surface);
-  border: 1px solid var(--rule);
+  font: 600 15px var(--font-sans);
+  color: var(--ink);
+  background: var(--wash);
   border-radius: 50%;
   margin-top: 8px;
-  box-shadow: inset 0 0 0 3px var(--surface), inset 0 0 0 4px var(--line), 0 0 0 6px var(--paper);
 }
 [data-page="continue"] .flow-step .card-header .muted { font-size: 13px; }
 [data-page="continue"] .flow-step .form-grid-2 { grid-template-columns: minmax(0, 1fr) minmax(210px, .6fr); align-items: end; }
@@ -152,53 +131,20 @@ body[data-page="continue"] .page { max-width: 1150px; }
 [data-page="continue"] .flow-step .details-fold[open] .form-grid { margin-block: 10px; }
 [data-page="continue"] .flow-step .details-fold small { display: block; }
 /* Keep the writing presets distinct from the metered action in this form. */
-#write-preset-toggle .btn {
-  min-width: 92px;
-  padding-inline: 8px;
-  gap: 11px;
-  border: 0;
-  letter-spacing: .06em;
-}
-#write-preset-toggle .btn::after {
-  content: "";
-  order: -1;
-  flex: none;
-  width: 11px;
-  height: 11px;
-  transform: rotate(45deg);
-  border: 1px solid var(--bronze);
-  border-radius: 2px;
-  transition: background-color .16s ease, border-color .16s ease;
-}
-#write-preset-toggle .btn:is(:enabled:hover, :focus-visible) { color: var(--accent-hover); }
-#write-preset-toggle .btn:where(:enabled:hover, :focus-visible)::after {
-  border-color: currentColor;
-  background: var(--accent-wash);
-}
-#write-preset-toggle .btn[aria-pressed="true"] {
-  color: var(--accent);
-  font-weight: 650;
-  background: radial-gradient(ellipse closest-side, var(--accent-wash), transparent);
-}
-#write-preset-toggle .btn[aria-pressed="true"]::after {
-  border-color: currentColor;
-  background: currentColor;
-  box-shadow: inset 0 0 0 2px var(--surface);
-}
+#write-preset-toggle .btn { min-width: 84px; padding-inline: 8px; }
 [data-page="continue"] .continue-flow + .section { margin-left: 64px; }
 #recent-jobs .kv-list + .kv-list { border-top: 1px solid var(--line); padding-top: 15px; }
 
 /* Reading the log as a dated list keeps actions aligned across statuses. */
 body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180px; }
-.jobs-filter, .review-summary {
+.review-summary {
   display: flex;
   align-items: center;
   gap: clamp(12px, 2.4vw, 40px);
   margin-top: -12px;
   border-bottom: 1px solid var(--edge);
 }
-.jobs-filter { align-items: stretch; }
-.jobs-filter .btn { padding: 0 1px 8px; }
+.jobs-filter { display: flex; flex-wrap: wrap; }
 .jobs-filter .btn span {
   display: grid;
   place-items: center;
@@ -213,8 +159,8 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
 .jobs-filter .btn:is(:enabled:hover, :focus-visible, [aria-pressed="true"]) span {
   background: var(--accent-wash);
 }
-#jobs-refresh[aria-busy="true"] .icon { display: none; }
-.job-record-list, .review-issue-list { margin-top: -28px; }
+.job-record-list { margin-top: -12px; }
+.review-issue-list { margin-top: -28px; }
 .job-record-card {
   position: relative;
   padding-block: 20px;
@@ -253,7 +199,7 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
     border-left: 1px solid var(--rule);
   }
 }
-.job-record-main h2 { font-size: 19px; }
+.job-record-main h2 { font-size: 16px; margin-bottom: 4px; }
 .job-record-main .muted { font-size: 13px; font-variant-numeric: tabular-nums; }
 .job-record-state { font-size: 13px; }
 .job-record-state .badge { font-size: 13px; }
@@ -262,10 +208,10 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
 #jobs-empty-filter { margin-top: 28px; }
 .review-summary { margin-bottom: 28px; justify-content: space-between; padding-bottom: 8px; font-size: 14px; }
 .review-summary p { margin: 0; color: var(--muted); }
-.review-summary strong { color: var(--ink); font: 22px Georgia, serif; }
+.review-summary strong { color: var(--ink); font: 550 21px var(--font-sans); }
 .review-chapter { padding-block: 18px; border-bottom: 1px solid var(--line); }
 .review-chapter header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; }
-.review-chapter h2 { font-size: 20px; }
+.review-chapter h2 { font-size: 17px; }
 .review-chapter header .btn { margin-left: auto; }
 .review-chapter details { margin-top: 6px; }
 .review-chapter summary { font-size: 14px; color: var(--muted); }
@@ -310,7 +256,7 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
 }
 .ledger-row strong { text-align: right; font-weight: 600; }
 .ledger-row .muted { font-size: 13px; }
-.ledger-rule { grid-column: 1 / -1; height: 6px; background: #e7e2d8; border-radius: 2px; overflow: hidden; }
+.ledger-rule { grid-column: 1 / -1; height: 6px; background: var(--line); border-radius: 2px; overflow: hidden; }
 .ledger-rule.unknown { background: transparent; border-top: 1px dashed var(--edge); }
 .ledger-rule span { display: block; height: 100%; background: var(--accent); }
 #insights-cache .ledger-rule span { background: var(--jade); }
@@ -356,7 +302,7 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
   [data-page="continue"] .flow-step .form-grid-2, [data-page="continue"] .continue-flow + .section .grid { grid-template-columns: minmax(0, 1fr); }
   #write-preset-toggle .btn { min-width: 70px; flex: 1; gap: 8px; }
   .jobs-filter { justify-content: space-between; gap: 2px; }
-  .jobs-filter .btn { font-size: 13px; gap: 4px; }
+  .jobs-filter .btn { font-size: 13px; gap: 4px; padding-inline: 7px; }
   .job-record-card { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
   .job-record-main { padding-left: 0; }
   .job-record-main::before { display: none; }
@@ -400,5 +346,4 @@ body[data-page="jobs"] .page, body[data-page="reviews"] .page { max-width: 1180p
 @media (forced-colors: active) {
   .preference-checkbox input[role="switch"] { appearance: auto; }
   .preference-checkbox input::before { display: none; }
-  #write-preset-toggle .btn[aria-pressed="true"]::after { border: 5px solid Highlight; }
 }

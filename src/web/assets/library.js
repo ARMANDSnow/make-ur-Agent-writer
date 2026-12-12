@@ -134,92 +134,43 @@
   // The artwork is fixed, local and independent of the manuscript. Keep user
   // text out of SVG, URLs and style declarations. The adjacent heading names
   // the book for assistive technology even where the jacket title is clipped.
+  // Build each line pattern once, sharing a single path across all jackets.
+  const contours = (count, draw) => Array.from({ length: count }, (_, i) => draw(i)).join("");
   const COVER_PRINTS = [
-    ["tide", `
-      <circle cx="127" cy="110" r="27" fill="#f9dfac"/>
-      <path fill="#627c83" d="M0 106l20 10 13 14 8-3 13 9 13-5 6 4 12-3 10 6 14-6 9 1 26-12 6 2 21-11 9-9v62H0z"/>
-      <path fill="#354f5c" d="M0 124l26 14 15 2 11 5 20 5 5 3H0zM85 153l13-4 26-7 17-8 9 1 24-16 6 2v34z"/>
-      <path fill="#152632" d="M0 130l13 7 12 10 26 7H0zm126 26 13-7 12-2 16-9 13-1v20z"/>
-      <path fill="#3c5e6b" d="M0 155h180v85H0z"/>
-      <path stroke="#89a7a6" d="M0 161h64m10 0h55m1-3h50M0 165h29m10 0h28m17-8h25m-84 16h20m-45 6h39m68-8h49m4 0h20m-39 6h35M0 198h23m111-3h46m-60-9h30m7 0h23m-99 27h43M0 221h49m8 0h34m43-3h46"/>
-      <path fill="#efd09c" d="M85 156h63l-28 2 20 2-38 1 10-2zm22 10 23-2 22 3-30 2zm-11 9 40-3-4 2 20 2-30 2zm14 8 24-2 8 2-32 2zm-18 9 46-3-18 2 36 2-52 2z"/>
-      <path fill="#f9eed3" d="M54 144q-4 18-25 40l25-4zm4 9v27l16 3z"/>
-      <path stroke="#1b2936" d="M56 141v48M34 188l22-47 18 48"/>
-      <path fill="#142533" d="M21 186q37 6 65-1l-9 8-39 1zM0 211l18-8 8 2 5-1 11 5-12 7-30 3zm180-5-26 3-9 7-14-2-17 6-20 8-16 2-30 10h132z"/>
-      <path stroke="#d3c095" d="M22 198h41m-28 4h44m-26 4h14m-26-94q6 0 8 4 3-7 9-8m2-8q4 0 6 3 2-6 6-6"/>
-    `],
-    ["bloom", `
-      <path fill="#4d2930" d="M-4 249q39-6 63-37l15-26 12-10 1-6-20 12-19 22-39 16-13 8zM4 221l25-25 8-27-1-22 5-21 6-5-7 28 3 26-1 21-9 13zm62-42 25-22 37-9 26-20-17 17-22 11-25 7-22 24z"/>
-      <path fill="#49272c" d="M45 182l21-27 7-27-1-12 7 10-10 31zm46-22 14-32 2 8-10 18zm21-8 27 5 25-8-23 11zM1 196l29-7 3 3-7 4zm34-44-12-4-16-19 22 16zm94-7 11-28 20-13-18 16z"/>
-      <path stroke="#f0a070" stroke-width="1.3" d="M0 236q23-4 48-23M6 226l16-5m37-29 12-9m-12-23 6-8m87 67 26-5m-13-12 13-1"/>
-      <g fill="#f7d8ad">
-        <path d="M81 87q3 8-4 10-4-7 4-10M95 223q0-9 10-8-2 7-10 8m34-33q-8 4-10-5 8-5 10 5m-7-89q9 2 5 12-7-3-5-12M22 89q-5 4-9-1 6-5 9 1"/>
-        <circle cx="30" cy="169" r="4"/><circle cx="19" cy="143" r="3"/><circle cx="77" cy="111" r="4"/><circle cx="113" cy="134" r="3"/><circle cx="138" cy="121" r="4"/><circle cx="172" cy="147" r="4"/>
-      </g>
-      <g fill="#fff1cf">${[[40,153,1],[11,128,.75],[37,123,.64],[74,132,.87],[61,162,.66],[96,150,1],[118,151,.68],[156,106,.9],[160,153,.7],[78,181,.86]].map(([x, y, k]) =>
-        '<g transform="translate(' + x + ' ' + y + ') scale(' + k + ')"><path d="M0-5C-7-20 9-20 5-5 19-13 20 3 6 2 18 11 4 17 2 5-3 17-14 7-3 2-20 2-14-13 0-5"/><circle fill="#cb6d49" cy="-1" r="2.8"/></g>'
-      ).join("")}</g>
-      <path fill="#302835" d="M144 186q-1-11-10-17 12 1 19 16l7 3-7 1q-4 12-15 16l6-12-15 2 10-6-14-5z"/>
-    `],
-    ["pines", `
-      <circle cx="60" cy="124" r="31" fill="#bf442d"/>
-      <path fill="#fff4dc" d="M0 113h28l22 1-30 2H0zm10 8 33-2 17 2zm170 3-57-2 24 5h33zm-14 5-54 2 40 2z"/>
-      <path fill="#a1af96" d="M0 144l15-11 5 2 18-9 9 4 2-2 25 13 20-2 17-10 12 2 14-4 8 4 35-6v55H0z"/>
-      <path fill="#648778" d="M0 142l11-1 23 12 11 2 13-5 13-1 20 7 21-11 19-3 22-18 27-5v87H0z"/>
-      <path fill="#3e6259" d="M0 164l25-8 17 5 19 11 23 3 20-10 9 1 15-9 14 1 38-16v98H0z"/>
-      <path fill="#e2dfc0" d="M0 170l80 1-21 3 68 2-33 5-35 1 14 2-58 2-15 4zm11 25 78-7-26 5-48 6z"/>
-      <path fill="#213f39" d="M0 222l42-11 8-5 20 3 27-8 20-14 10-2 19-11 34 1v65H0zm136-28 3-23-6-25 12-31-7-20 6-6 6 28-10 30 10 39z"/>
-      <path fill="#213f39" d="m140 148-38-16-13-13 14 9 37 12 33-29-11 17zm5-32-32 1-20-9 22 5 30-3 24-26z"/>
-      <path fill="#183a37" d="M112 121q-8-5-20-2l-14-2 14-5-5-3q21-17 42-8l11 2-2-4 15-1-11 8-37 3 15 4zm10 13-13-4 4-6q-18-13-37-3l4 3-17 4 27 1-5 4zm-5-44 21-11 27 1 9 7-10 1 16 4-51 3 5-4zm63 33-26-8-19 6 3 2-11 5 33-1-7 4 27-3z"/>
-      <path stroke="#d2c8a8" d="m44 225 23-10m12-3 31-9-7 4m41-29-6-26 1 11m-21-28 10 3"/>
-    `],
-    ["flight", `
-      <circle cx="112" cy="130" r="46" fill="#e3cb99"/>
-      <path fill="#739695" d="M0 153q33-5 62 5t70 0l48-10v92H0z"/>
-      <path stroke="#e7e3c8" d="M0 166h84m-64 4h120m-27-6h52m-133 23h67m7-11h74M0 192h28m56 18h96m-49 5h49m-73-19h30M0 221h65"/>
-      <path fill="#243f46" d="M11 156l65-16 5 3-63 15zm3 5 58-18 9 1-1 2zm83-34 18-40 22-4-13 6 13 1-22 7 20 1z"/>
-      <path fill="#fff9e7" d="M56 149q10-10 26-12l25-31q9-14 26-17l-6 6 5-1q-2 7-17 12l12-1q-6 8-15 11l10-1-13 15-7 8 31-12q10-14 22-6l-4 4-10 1-24 15q-20 16-61 9"/>
-      <path fill="#f7f4e2" d="M99 142Q82 96 57 94L19 86l22 14-20-3 16 9-17-1 20 10-17-2 24 11-14 1 31 8-5 4 24 6z"/>
-      <path fill="#213342" d="M58 95 13 81l28 18-29-6 24 14-19-1 27 13-19-6 33 16-15-18 17 5-21-15 26 5zM146 119l16 1 16 2-29 2q-6-1-3-5M62 144l20-2-10 4 10 1-23 4 4-3-12 1z"/>
-      <path fill="#bf442d" d="M138 122q6-9 17-2z"/>
-      <path stroke="#1b4448" stroke-width="2" d="M4 240q2-26 19-50m-3 50q-4-33-15-47m5 47q5-23 42-38m92 38q2-36 23-65m-12 65q2-38-18-64m28 64q-3-36 15-41m-46 41q-2-21-22-39"/>
-      <path fill="#1b4448" d="M20 199q-4-6 12-18-1 13-12 18m26 7q1-8 20-11-7 10-20 11m119-22q-2-10 13-25-3 17-13 25m-25 2q-12-5-11-22 11 8 11 22m-23 22q-17 1-25-15 22 5 25 15M0 213l18 10 44-3-26 11 67 9H0zm180 19-46-19 11 13-38-7 24 15-51 6h100z"/>
-    `],
-    ["stars", `
-      <circle cx="90" cy="153" r="65" stroke="#b19577"/>
-      <circle cx="90" cy="153" r="60" stroke="#b19577" stroke-width=".7" stroke-dasharray="1 4"/>
-      <path fill="#f8e0ad" d="M116 95a22 22 0 1 0 25 29 28 28 0 1 1-25-29M60 108l3 10 9 2-9 2-3 10-2-10-10-2 10-2zM31 141l2 5 5 2-5 1-2 6-1-6-5-1 5-2zM150 150l2 7 7 2-7 2-2 6-2-6-7-2 7-2z"/>
-      <g fill="#f8e0ad">
-        <circle cx="44" cy="91" r="1.5"/><circle cx="71" cy="89" r="1"/><circle cx="25" cy="118" r="2"/><circle cx="50" cy="136" r="1.3"/>
-        <circle cx="68" cy="148" r="2"/><circle cx="60" cy="167" r="1.3"/><circle cx="101" cy="147" r="1.2"/><circle cx="138" cy="98" r="1.8"/>
-        <circle cx="159" cy="125" r="2"/><circle cx="154" cy="91" r="1.8"/><circle cx="126" cy="171" r="2"/><circle cx="84" cy="113" r="1.8"/>
-      </g>
-      <path stroke="#e7c18b" stroke-width=".6" d="m44 91 16 29 24-7m-24 7-10 16 18 12-8 19m78-69 16-7 5 34-9 34-24 12"/>
-      <path fill="#9b7284" d="M0 179q35 8 46 21 14-5 33-1l41-24 10 3 23-7 27 1v68H0z"/>
-      <path fill="#664c68" d="M0 167q46 2 96 35l84-22v60H0z"/>
-      <path fill="#251f35" d="M0 209q55 12 69-3l51-8q17 0 60-14v56H0zM82 206v-33l15-15 14 15v33z"/>
-      <path fill="#f5c47f" d="M88 177h5v7h-5zm11 0h5v7h-5z"/>
-      <path fill="#d5a871" d="M99 203q-49 9-16 13t-65 24h25q87-19 46-25t10-12"/>
-    `],
-    ["terrace", `
-      <path fill="#a64c39" d="M29 240V132a66 66 0 0 1 132 0v108z"/>
-      <path fill="#f1d6ab" d="M47 240V135a57 57 0 0 1 114 0v105z"/>
-      <circle cx="95" cy="119" r="21" fill="#d16c45"/>
-      <path fill="#6c8583" d="M47 142l17-6 15 5 30-14 11 3 22-10 19 10v60H47z"/>
-      <path fill="#3d5a62" d="M47 148l24-4 28 7 62-4v42H47z"/>
-      <path stroke="#f9d7a3" stroke-width="1.5" d="M69 154h53m-35 4h17m11 3h34m-94 2h29"/>
-      <path fill="#263e47" d="M180 121l-70 38v81h70z"/>
-      <path fill="#f3d6ab" d="M0 170h110v14H93v14H76v14H59v14H42v14H0z"/>
-      <path fill="#c1654c" d="M0 174h110v10H0zm0 14h93v10H0zm0 14h76v10H0zm0 14h59v10H0zm0 14h42v10H0z"/>
-      <path fill="#1e333d" d="M128 240q0-36 18-52-2 18-8 25 10-13 28-14-5 13-21 15 12-5 28 1-9 5-21 7 17 1 28 12v6zM47 170l14-49 2 49zm9 0 13-27 2 27z"/>
-      <path stroke="#493b39" stroke-width="1.5" d="M114 104q4-2 9 3 1-5 5-6m-1-9q3-1 6 2 1-4 4-4"/>
-    `],
+    `<circle cx="128" cy="139" r="54" fill="var(--flash)"/>
+     <path fill="var(--tone)" d="M0 111a116 116 0 0 1 116 116v13H0z"/>
+     <path stroke="currentColor" stroke-width=".85" d="${contours(21, i =>
+       `M${i * 5} 243a86 86 0 0 1 86-86`)}"/>`,
+    `<path fill="var(--tone)" d="M0 164 180 87v153H0z"/>
+     <path fill="var(--flash)" d="m0 164 75-32v108H0zM75 132l105 52v56H75z"/>
+     <path stroke="currentColor" d="${contours(20, i =>
+       `M${i * 6 - 40} 240l105-108`)}"/>`,
+    `<circle cx="43" cy="124" r="36" fill="var(--flash)"/>
+     <path fill="var(--tone)" d="M0 176C65 192 77 71 180 112v128H0z"/>
+     <path stroke="currentColor" stroke-width=".9" d="${contours(22, i =>
+       `M-5 ${140 + i * 5}c66 36 91-89 195-45`)}"/>`,
+    `<path fill="var(--tone)" d="M0 90h90v75H0zM90 165h90v75H90z"/>
+     <path fill="var(--flash)" d="M0 165a75 75 0 0 1 75 75H0zM90 165a75 75 0 0 1 75-75h15v75z"/>
+     <circle cx="90" cy="165" r="38" fill="currentColor"/>
+     <path fill="var(--flash)" d="M90 127a38 38 0 0 1 0 76z"/>`,
+    `<path fill="var(--tone)" d="M42 240v-80a70 70 0 0 1 140 0v80z"/>
+     <circle cx="114" cy="172" r="47" fill="var(--flash)"/>
+     <path stroke="currentColor" d="${contours(18, i =>
+       `M${i * 4 - 17} 240v-65a${83 - i * 4} ${83 - i * 4} 0 0 1 ${166 - i * 8} 0v65`)}"/>`,
+    `<path fill="var(--flash)" d="M0 186 111 85v54L0 240z"/>
+     <path fill="var(--tone)" d="M111 85l69 50v105H0l111-101z"/>
+     <path fill="currentColor" d="m111 139 69 50v51h-69z"/>
+     <path stroke="var(--flash)" d="${contours(14, i =>
+       `M111 ${141 + i * 7}l69 50`)}"/>`,
   ];
   function renderBookCover(name) {
     const letters = Array.from(String(name));
     let hash = 2166136261;
     for (const letter of letters) hash = Math.imul(hash ^ letter.codePointAt(0), 16777619);
-    const [print, artwork] = COVER_PRINTS[(hash >>> 0) % COVER_PRINTS.length];
+    const paletteCount = 6;
+    const seed = hash >>> 0;
+    const print = seed % paletteCount;
+    const artwork = COVER_PRINTS[Math.floor(seed / paletteCount) % COVER_PRINTS.length];
     const size = letters.length <= 5 ? "short" : letters.length <= 14 ? "medium" : "long";
     return '<span class="book-cover print-' + print + '" aria-hidden="true">' +
       '<svg viewBox="0 0 180 240" fill="none" focusable="false">' + artwork + '</svg>' +

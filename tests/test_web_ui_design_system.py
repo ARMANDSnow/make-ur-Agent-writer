@@ -43,18 +43,19 @@ def _visible_text(html: str) -> str:
 
 
 class WebDesignSystemTests(unittest.TestCase):
-    def test_print_palette_and_semantic_action_roles(self) -> None:
+    def test_studio_palette_and_semantic_action_roles(self) -> None:
         css = static.CSS_BODY
         for name, value in {
-            "--paper": "#faf8f3",
-            "--surface": "#fffefa",
-            "--ink": "#202b35",
-            "--muted": "#656962",
-            "--accent": "#ad3828",
-            "--focus": "#176682",
+            "--paper": "#faf9f6",
+            "--surface": "#ffffff",
+            "--ink": "#242422",
+            "--muted": "#6c6b65",
+            "--accent": "#242422",
+            "--clay": "#d97757",
+            "--focus": "#a94e2b",
             "--ui-primary-bg": "var(--accent)",
-            "--ui-paid-bg": "#f5e4c9",
-            "--ui-danger-bg": "var(--sienna-soft)",
+            "--ui-paid-bg": "#292927",
+            "--ui-danger-bg": "transparent",
         }.items():
             self.assertIn(f"{name}: {value};", css)
 
@@ -71,10 +72,11 @@ class WebDesignSystemTests(unittest.TestCase):
         self.assertNotIn(".ui-novel) .btn-primary {\n  background: var(--amber);", css)
 
     def test_inline_control_artwork_is_self_contained_svg(self) -> None:
-        # A broken mask can erase the entire face of a title-page action.
+        # Paid actions need a non-colour cue, including in forced colours.
         css = static.CSS_BODY
         svg_url = r'url\("data:image/svg\+xml,([^"]+)"\)'
-        self.assertRegex(css, r"\.front-copy \.btn[^{]+\{[^}]*\bmask:\s*" + svg_url)
+        self.assertRegex(css, r"\.btn-paid[^{}]*::before\s*\{[^}]*background:[^}]*" + svg_url)
+        self.assertRegex(css, r'\.btn-paid[^{}]*::before\s*\{[^}]*content: "✦"')
         for index, encoded in enumerate(re.findall(svg_url, css)):
             with self.subTest(image=index):
                 svg = ElementTree.fromstring(unquote(encoded))

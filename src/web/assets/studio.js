@@ -16,23 +16,6 @@
       ["memory", "科幻", "返航的飞船空无一人，却载着全城人的童年。"],
     ],
   ];
-  // Three small, reusable printer's vignettes for the story slips.
-  const IDEA_PRINTS = [
-    '<circle cx="51" cy="18" r="13" fill="#c95638"/>' +
-    '<path d="M0 48 19 22l7 7 9-16 23 34 14-14 16 19H0Z" fill="#8ba49d"/>' +
-    '<path d="M0 44 14 31l16 13 14-13 7 7 5-6 19 14 13-5v15H0z" fill="#40605e"/>' +
-    '<path d="M0 44q14-2 33 6l19-1-12 4 33 1-18 5H0m54-5l26-17 8-1v23H65Z" fill="#20373a"/>' +
-    '<path stroke="#f5ecd4" fill="none" d="M1 59h86M27 47h29m-26 5 12-2m-26 5h28M11 22l10-9 6 1m-16-3 4 2 5-5"/>',
-    '<g transform="rotate(-12 42 32)"><path d="M7 14h65v40H7z" fill="#e6c598" stroke="#724530"/>' +
-    '<path d="M7 14 39 43 72 14M7 54l26-18m39 18L47 36" fill="#f8e4bf" stroke="#724530" stroke-width="1.4"/>' +
-    '<circle cx="40" cy="39" r="7" fill="#b43928"/><circle cx="40" cy="39" r="5" stroke="#e6a373" fill="none"/></g>' +
-    '<g transform="rotate(12 65 17)" stroke="#35404b" fill="none"><circle cx="65" cy="17" r="13.5"/><circle cx="65" cy="17" r="10" stroke-dasharray="1 2"/>' +
-    '<path d="M38 11q9-3 19 0m-22 4q9-3 22 0m-25 5q9-3 25 0m3-3h10m-8 3h6"/></g>',
-    '<circle cx="39" cy="30" r="22" fill="#37546b"/><path fill="#728997" d="M19 23q7-15 23-14L20 32zm2 15 39-17 1 6-36 17zm8 9 30-13q-2 9-11 15Z"/>' +
-    '<g fill="none" stroke="#bc5431" stroke-width="2"><path d="M17 35Q-4 52 17 47Q57 37 77 16Q82 8 56 14"/>' +
-    '<path d="M25 50Q69 35 80 17" stroke-width="1"/></g><g fill="#254153"><path d="m11 7 2 5 5 2-5 2-2 5-2-5-5-2 5-2Zm59 29 1.5 4 5 2-5 2-1.5 5-2-5-5-2 5-2Z"/><circle cx="78" cy="29" r="2"/><circle cx="16" cy="54" r="2"/></g>',
-  ];
-
   function applyStorySeed() {
     const query = new URLSearchParams(location.search);
     if (query.get("type") !== "premise") return;
@@ -43,33 +26,66 @@
     field.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
+  function recentDate(value) {
+    const fallback = publicDateLabel(value);
+    if (fallback === "尚无更新记录") return fallback;
+    const updated = new Date(value);
+    const today = new Date();
+    if (updated.toDateString() === today.toDateString()) return "今天";
+    today.setDate(today.getDate() - 1);
+    if (updated.toDateString() === today.toDateString()) return "昨天";
+    return updated.toLocaleDateString("zh-CN", {
+      year: updated.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+      month: "short", day: "numeric",
+    });
+  }
+
   function recentBook(book) {
     const info = shelfSummary(book);
     const path = "/w/" + encodeURIComponent(book.name) + "/";
     const href = path + (info.guided ? "continuation" : "");
-    return '<a class="recent-book" href="' + href + '">' +
+    return '<a class="recent-book" href="' + href + '" title="' + escapeHtml(book.name) + '">' +
       '<span class="recent-jacket">' + renderBookCover(book.name) + '</span>' +
-      '<span class="recent-copy"><strong>' + escapeHtml(book.name) + '</strong>' +
-      '<small>' + info.mode + ' · ' + info.chapters + '</small>' +
-      '<span>' + info.stage + ' <span aria-hidden="true">→</span></span></span></a>';
+      '<strong>' + escapeHtml(book.name) + '</strong>' +
+      '<span class="recent-mode">' + info.mode + '</span>' +
+      '<span class="recent-count">' + info.chapters + '</span>' +
+      '<span class="recent-stage">' + info.stage + '</span>' +
+      '<span class="recent-date" title="' + escapeHtml(publicDateLabel(book.updated_at)) + '">' +
+      escapeHtml(recentDate(book.updated_at)) + '</span></a>';
+  }
+
+  function addIdea(text) {
+    const field = document.getElementById("premise-text");
+    if (field.disabled || field.readOnly) return;
+    const value = field.value.trim() ? field.value + "\n" + text : text;
+    document.querySelector('#type-form [data-create="premise"]').click();
+    if (value.length > field.maxLength) {
+      document.getElementById("desk-error").textContent = "添加后会超过立意字数上限，请先精简内容。";
+      return;
+    }
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.focus();
+    field.setSelectionRange(value.length, value.length);
+    field.scrollTop = field.scrollHeight;
   }
 
   async function initWritingDesk() {
-    const date = document.getElementById("desk-date");
-    const today = new Date();
-    date.textContent = today.toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" }) +
-      "　" + today.toLocaleDateString("zh-CN", { weekday: "long" });
-    date.hidden = false;
-
     const drawer = document.getElementById("idea-drawer");
     let group = 0;
     function showIdeas() {
-      drawer.querySelector(".idea-list").innerHTML = IDEA_GROUPS[group].map(function (entry, index) {
-        return '<a class="idea-slip" href="/wizard?type=premise&amp;idea=' + entry[0] + '">' +
-          '<svg viewBox="0 0 88 60" aria-hidden="true">' + IDEA_PRINTS[index] + '</svg>' +
-          '<span class="idea-type">' + entry[1] + '</span><span class="idea-copy">' + entry[2] + '</span>' +
-          '<span class="idea-use">用作立意 <span aria-hidden="true">↗</span></span></a>';
-      }).join("");
+      const list = drawer.querySelector(".idea-list");
+      list.replaceChildren();
+      IDEA_GROUPS[group].forEach(function ([, genre, text]) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "idea-slip";
+        button.innerHTML = '<span class="idea-type">' + escapeHtml(genre) + '</span>' +
+          '<span class="idea-copy">' + escapeHtml(text) + '</span>';
+        button.title = "将灵感添加到故事构想";
+        button.addEventListener("click", () => addIdea(text));
+        list.appendChild(button);
+      });
     }
     showIdeas();
     drawer.hidden = false;
@@ -188,7 +204,7 @@
     function choose(item) {
       if (!item) return;
       close();
-      if (pageKind === "wizard" && document.getElementById("panel-progress").hidden) {
+      if ((pageKind === "wizard" || pageKind === "landing") && document.getElementById("panel-progress").hidden) {
         const choice = Array.from(document.querySelectorAll("#type-form a[data-create]"))
           .find(link => link.getAttribute("href") === item.href);
         if (choice) { choice.click(); return; }

@@ -40,16 +40,30 @@ class _Shell(HTMLParser):
 
 
 class StudioPagesTests(unittest.TestCase):
-    def test_local_print_has_one_exact_route(self):
+    def test_legacy_image_keeps_its_exact_route_but_is_not_loaded(self):
         code, mime, body = routes.dispatch("GET", "/static/crane.webp")
         self.assertEqual((code, mime), (200, "image/webp"))
         self.assertEqual((body[:4], body[8:12]), (b"RIFF", b"WEBP"))
         self.assertLess(len(body), 650_000)
         for url in ("/static/library.js", "/static/crane.webp/extra", "/static/../templates.py"):
             self.assertNotEqual(routes.dispatch("GET", url)[0], 200, url)
-        self.assertIn('src="/static/crane.webp"', templates.render_landing())
+        self.assertNotIn("crane.webp", templates.render_landing())
         self.assertNotIn("crane.webp", templates.render_index([]))
         self.assertNotRegex(static.CSS_BODY, r"@import|url\(['\"]?https?:")
+
+    def test_composer_and_wizard_share_one_confirmation_form_per_mode(self):
+        page = templates.render_landing()
+        self.assertIn('id="desk-slot"', page)
+        self.assertIn('id="desk-next"', page)
+        self.assertIn('aria-keyshortcuts="Control+Enter Meta+Enter"', page)
+        self.assertIn('id="desk-import"', page)
+        for html in (page, templates.render_wizard()):
+            for mode in ("premise", "novel"):
+                self.assertIn(f'href="/wizard?type={mode}" data-create="{mode}"', html)
+            for field in ("upload-file", "premise-text", "upload-workspace", "premise-workspace"):
+                self.assertEqual(html.count(f'id="{field}"'), 1)
+            self.assertEqual(html.count('src="/static/wizard.js"'), 1)
+            self.assertEqual(html.count('method="post" autocomplete="off"'), 2)
 
     def test_shell_ids_labels_and_local_scripts_across_pages(self):
         with mock.patch.object(workspace_meta, "read", return_value={
@@ -181,6 +195,139 @@ assert.equal(edits, 1);
 assert.equal(new Set(IDEA_GROUPS.flat().map(item => item[0])).size, IDEA_GROUPS.flat().length);
 """)
 
+    def test_story_ideas_append_without_overwriting_or_truncating(self):
+        self.check_js(r"""
+let edits = 0, choices = 0;
+const error = {}, field = {
+  maxLength: 10, value: "开头", focus() {},
+  dispatchEvent(event) { assert.equal(event.type, "input"); edits++; },
+  setSelectionRange(a, b) { assert.equal(a, this.value.length); assert.equal(a, b); },
+};
+document.getElementById = id => ({"premise-text": field, "desk-error": error})[id];
+document.querySelector = selector => {
+  assert.match(selector, /data-create="premise"/);
+  return {click() { choices++; }};
+};
+addIdea("第一幕");
+assert.equal(field.value, "开头\n第一幕");
+addIdea("放不下的长句子");
+assert.match(error.textContent, /上限/);
+field.readOnly = true;
+addIdea("结尾");
+assert.equal(field.value, "开头\n第一幕");
+assert.equal(edits, 1);
+assert.equal(choices, 2);
+""")
+
+    def test_desk_keeps_controls_local_and_defers_preflight_until_confirmation(self):
+        self.check_js(r"""
+// A tiny event surface for the production wizard, including moving the
+// original inputs. No sessionStorage, localStorage or network is available.
+const nodes = new Map(), requests = [], historyEntries = [];
+function node(id) {
+  if (!nodes.has(id)) nodes.set(id, {
+    id, value: "", defaultValue: "", dataset: {}, files: [], maxLength: 2000,
+    classList: {toggle() {}}, events: {},
+    addEventListener(key, fn) { (this.events[key] ||= []).push(fn); },
+    fire(key, props={}) {
+      for (const fn of this.events[key] || []) fn({preventDefault() {}, ...props});
+    },
+    click() { this.fire("click"); }, focus() { document.activeElement = this; },
+    setAttribute(k,v) { this[k] = v; }, removeAttribute(k) { delete this[k]; },
+    getAttribute(k) { return this[k]; }, setCustomValidity(v) { this.validityError = v; },
+    reportValidity() { return !this.validityError; },
+    append(...fields) { fields.forEach(f => f.parent = this); },
+    contains(field) { return field.parent === this; },
+    querySelectorAll() { return []; },
+    querySelector(sel) {
+      if (sel === "input[name=workspace]") return node(this.id + "-name");
+      if (sel === "button[type=submit]") return node("submit");
+      return {before: f => this.append(f)};
+    },
+  });
+  return nodes.get(id);
+}
+const text = node("premise-text"), file = node("upload-file"), next = node("desk-next");
+const panel = node("panel-type"), slot = node("desk-slot"), premiseForm = node("premise-form");
+const mode = type => panel.fire("click", {button:0, target:{closest:()=>({dataset:{create:type}})}});
+premiseForm.elements = {workspace: node("work"), expand: node("expand")};
+premiseForm.elements.expand.checked = true;
+node("wizard-form").elements = {workspace: node("upload-name")};
+document.getElementById = node;
+document.querySelector = s => s === "#desk-import span" ? node("file-label") : null;
+document.addEventListener = (k,fn) => node("doc").addEventListener(k,fn);
+window.addEventListener = (k,fn) => node("window").addEventListener(k,fn);
+window.scrollTo = () => {};
+location.pathname = "/";
+history = {
+  pushState(state, _, path) {
+    this.state = state;
+    historyEntries.push([state,path]);
+    location.href = new URL(path, location);
+  },
+  replaceState(state, _, path) {
+    historyEntries[historyEntries.length - 1] = [state,path];
+    location.href = new URL(path, location);
+  },
+};
+let release;
+fetch = (url, options) => {
+  requests.push([url,options]);
+  return new Promise(resolve => { release = resolve; });
+};
+""" + static.JS_WIZARD + r"""
+assert(slot.contains(node("premise-field")) && slot.contains(node("upload-field")));
+next.click();
+assert.match(node("desk-error").textContent, /构想/);
+text.value = "小岛";
+text.fire("input");
+assert.equal(node("desk-count").textContent, "2 / 2000");
+for (const props of [{}, {ctrlKey:true,isComposing:true}, {metaKey:true,keyCode:229}, {metaKey:true,repeat:true}])
+  text.fire("keydown", {key:"Enter", ...props});
+mode("novel");
+file.files = [{name:"错误格式.doc",size:16}];
+file.fire("change");
+next.click();
+assert.deepEqual(historyEntries, []);
+assert.deepEqual(requests, []);
+file.files = [{name:"手稿.txt",size:16}];
+file.fire("change");
+mode("premise");
+text.fire("keydown", {key:"Enter", metaKey:true});
+assert.deepEqual(historyEntries, [[{wizardChoice:true},"/wizard?type=premise"]]);
+assert(premiseForm.contains(node("premise-field")) && text.required);
+assert(node("submit").disabled);
+// The quick-jump menu activates the hidden choice link on confirmation pages.
+mode("novel");
+assert.deepEqual(historyEntries, [[{wizardChoice:true},"/wizard?type=novel"]]);
+assert(!node("panel-upload").hidden && node("panel-premise").hidden);
+mode("premise");
+assert.deepEqual(historyEntries, [[{wizardChoice:true},"/wizard?type=premise"]]);
+assert(node("panel-upload").hidden && !node("panel-premise").hidden);
+location.pathname = "/"; location.search = "";
+node("window").fire("popstate");
+assert.equal(text.value, "小岛");
+assert.equal(file.files[0].name, "手稿.txt");
+assert.equal(document.activeElement, text);
+let guarded = false;
+node("window").fire("beforeunload", {preventDefault(){guarded = true;}});
+assert(guarded);
+mode("novel");
+next.click();
+assert.deepEqual(historyEntries[1], [{wizardChoice:true},"/wizard?type=novel"]);
+assert(node("wizard-form").contains(node("upload-field")));
+for (const mode of ["premise", "novel"]) {
+  location.href = "http://127.0.0.1/wizard/?type=" + mode;
+  node("window").fire("popstate");
+  assert.equal(node("panel-premise").hidden, mode !== "premise");
+  assert.equal(node("panel-upload").hidden, mode !== "novel");
+}
+text.readOnly = true;
+release({ok:true,json:async()=>({is_mock:true})});
+await new Promise(resolve => setImmediate(resolve));
+assert(node("submit").disabled, "late preflight must not reopen a reconciled draft");
+assert.deepEqual(requests, [["/api/preflight", undefined]]);
+""")
     def test_settings_accept_only_fields_acknowledged_by_server(self):
         self.check_js(r"""
 const listeners = {}, inputs = [

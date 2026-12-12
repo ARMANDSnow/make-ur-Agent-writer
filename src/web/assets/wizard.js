@@ -90,20 +90,146 @@
       "</div>";
   }
 
-  function show(panel, focus = true) {
-    [panelType, panelUpload, panelPremise, panelProgress].forEach((p) => {
-      if (p) p.hidden = (p !== panel);
+  // Keep drafts in the original controls. Moving both fields to the desk and
+  // back preserves the FileList, selection and validation without any storage.
+  const slot = document.getElementById("desk-slot");
+  const premiseField = document.getElementById("premise-field");
+  const uploadField = document.getElementById("upload-field");
+  const deskError = document.getElementById("desk-error");
+  const deskNext = document.getElementById("desk-next");
+  const confirmHint = deskNext?.title;
+  const premiseHint = premise.placeholder;
+  let deskMode = "premise";
+  let modeRequested = false;
+
+  function setDeskMode(type, focus) {
+    deskMode = type;
+    const importing = type === "novel";
+    premiseField.hidden = importing;
+    uploadField.hidden = !importing;
+    deskError.textContent = "";
+    panelType.querySelectorAll("[data-create]").forEach(link => {
+      if (link.dataset.create === type) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
     });
-    if (focus) panel.querySelector("h2").focus();
+    deskNext.title = importing && !file.files.length ? "选择小说文件" : confirmHint;
+    deskNext.setAttribute("aria-label", deskNext.title);
+    updateDeskCount();
+    if (focus) (importing ? file : premise).focus();
+  }
+
+  function updateDeskCount() {
+    const count = document.getElementById("desk-count");
+    count.hidden = deskMode !== "premise" || !premise.value;
+    count.textContent = premise.value.length + " / " + premise.maxLength;
+  }
+
+  function show(panel, focus = true) {
+    [panelType, panelUpload, panelPremise, panelProgress].forEach(p => {
+      p.hidden = p !== panel;
+    });
+    if (slot) {
+      const home = panel === panelType;
+      document.getElementById("creation-header").hidden = home;
+      // An empty desk can still start an import. Only the confirmation
+      // form should report a missing premise as the author types.
+      premise.required = !home;
+      const note = premiseField.querySelector(".required-note");
+      if (note) note.hidden = home;
+      if (home) {
+        slot.append(premiseField, uploadField);
+        if (premise.getAttribute("aria-invalid") && premise.validity.valid) {
+          premise.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        premise.placeholder = "写下你的故事构想，或导入一部小说开始续写…";
+        setDeskMode(deskMode, focus);
+        return;
+      }
+      if (slot.contains(premiseField)) {
+        premiseForm.querySelector(".wizard-expand").before(premiseField);
+        novelForm.querySelector(".wizard-advanced").before(uploadField);
+        premiseField.hidden = uploadField.hidden = false;
+        premise.placeholder = premiseHint;
+      }
+    }
+    if (!modeRequested) {
+      modeRequested = true;
+      loadServerMode();
+    }
+    if (focus) (panel.querySelector("input[name=workspace]") || panel.querySelector("h2")).focus();
   }
 
   function showFromLocation(focus) {
-    const type = new URLSearchParams(location.search).get("type");
+    const wizard = location.pathname === "/wizard" || location.pathname === "/wizard/";
+    const type = wizard && new URLSearchParams(location.search).get("type");
     show(type === "premise" ? panelPremise : type === "novel" ? panelUpload : panelType, focus);
   }
 
+  function openConfirmation(type) {
+    if (submitted || changingPathBlocked()) return;
+    // Quick jump can switch between the two confirmations. Keep one Back
+    // step to the original chooser, including when entered by a deep link.
+    const url = "/wizard?type=" + type;
+    if (panelType.hidden) history.replaceState(history.state, "", url);
+    else history.pushState({ wizardChoice: true }, "", url);
+    if (slot) deskMode = type;
+    showFromLocation(true);
+    if (slot) window.scrollTo(0, 0);
+  }
+
+  function bindDesk() {
+    const composer = document.getElementById("type-form");
+    document.getElementById("desk-import").addEventListener("click", () => file.click());
+    file.addEventListener("change", () => {
+      if (!panelType.hidden) setDeskMode(file.files.length ? "novel" : deskMode, true);
+    });
+    premise.addEventListener("input", () => {
+      deskError.textContent = "";
+      updateDeskCount();
+    });
+    deskNext.addEventListener("click", () => {
+      if (panelType.hidden || changingPathBlocked()) return;
+      if (deskMode === "novel") {
+        if (!file.files.length) { file.click(); return; }
+        if (!file.reportValidity()) return;
+      } else if (!premise.value.trim()) {
+        deskError.textContent = "请先写下故事构想，或从下方选择一条灵感。";
+        premise.focus();
+        return;
+      }
+      openConfirmation(deskMode);
+    });
+    premise.addEventListener("keydown", ev => {
+      if (ev.key !== "Enter" || !(ev.metaKey || ev.ctrlKey) || ev.isComposing ||
+          ev.keyCode === 229 || ev.repeat || panelType.hidden) return;
+      ev.preventDefault();
+      deskNext.click();
+    });
+    composer.addEventListener("dragover", ev => {
+      if (!Array.from(ev.dataTransfer.types).includes("Files")) return;
+      ev.preventDefault();
+      composer.classList.add("drag-over");
+    });
+    composer.addEventListener("dragleave", ev => {
+      if (!composer.contains(ev.relatedTarget)) composer.classList.remove("drag-over");
+    });
+    composer.addEventListener("drop", ev => {
+      composer.classList.remove("drag-over");
+      if (!Array.from(ev.dataTransfer.types).includes("Files")) return;
+      ev.preventDefault();
+      const files = ev.dataTransfer.files;
+      if (files.length !== 1) {
+        deskError.textContent = "请一次导入一个 TXT 或 EPUB 文件。";
+        return;
+      }
+      file.files = files;
+      file.dispatchEvent(new Event("input", { bubbles: true }));
+      file.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  if (slot) bindDesk();
   showFromLocation(false);
-  loadServerMode();
   function hasDraft(form) {
     const changed = field => !!field.value.trim() && field.value !== field.defaultValue;
     return changed(form.elements.workspace) || (form === novelForm ? !!file.files.length : changed(premise));
@@ -121,26 +247,38 @@
     const link = event.target.closest("a[data-create]");
     if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
-    if (changingPathBlocked()) return;
-    history.pushState({ wizardChoice: true }, "", link.href);
-    showFromLocation(true);
+    if (submitted || !panelProgress.hidden || changingPathBlocked()) return;
+    const type = link.dataset.create;
+    if (type !== "novel" && type !== "premise") return;
+    if (slot && !panelType.hidden) setDeskMode(type, true);
+    else openConfirmation(type);
   });
   window.addEventListener("popstate", () => {
     // Once the server has accepted a submission, Back should open a clean
     // wizard instead of making the old, already-submitted form actionable.
-    if (!panelProgress.hidden) {
+    if (submitted || !panelProgress.hidden) {
       location.reload();
       return;
     }
-    if (!changingPathBlocked()) {
-      showFromLocation(true);
+    if (confirmingCreation) {
+      // Back cancels the pending confirmation, just like Escape.
+      document.querySelector('[aria-labelledby="paid-action-title"] [data-modal-close]')?.click();
+    } else if (changingPathBlocked()) {
+      // While awaiting a POST keep the address paired with the locked form.
+      const type = panelUpload.hidden ? "premise" : "novel";
+      history.pushState({ wizardChoice: true }, "", "/wizard?type=" + type);
+      return;
     }
+    showFromLocation(true);
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted && submitted && panelProgress.hidden) location.reload();
   });
   document.addEventListener("click", event => {
     if (!event.target.closest("[data-back-to-type]") || changingPathBlocked()) return;
     if (history.state && history.state.wizardChoice) history.back();
     else {
-      history.replaceState(null, "", "/wizard");
+      history.replaceState(null, "", slot ? "/" : "/wizard");
       show(panelType);
     }
   });
@@ -152,7 +290,7 @@
     submit.classList.toggle("btn-primary", !paid);
     if (paid) submit.setAttribute("data-ui-action", "paid");
     else submit.removeAttribute("data-ui-action");
-    submit.disabled = (paid && !expansionReady) || premiseForm.getAttribute("aria-busy") === "true";
+    submit.disabled = premise.readOnly || (paid && !expansionReady) || premiseForm.getAttribute("aria-busy") === "true";
   }
 
   async function loadServerMode() {
@@ -177,6 +315,7 @@
 
   function updateFileLabel() {
     const choice = file.files[0];
+    if (slot) document.querySelector("#desk-import span").textContent = choice ? "更换文件" : "导入文件";
     const label = document.getElementById("upload-file-label");
     const help = document.getElementById("upload-file-help");
     if (!choice) {
@@ -243,7 +382,7 @@
   if (novelForm) {
     novelForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      if (changingPathBlocked()) return;
+      if (panelUpload.hidden || submitted || changingPathBlocked()) return;
       if (hasDraft(premiseForm)) {
         confirmingCreation = true;
         try {
@@ -298,7 +437,7 @@
     syncPremiseSubmitKind();
     premiseForm.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      if (changingPathBlocked() || premiseSubmit.disabled) return;
+      if (panelPremise.hidden || submitted || changingPathBlocked() || premiseSubmit.disabled) return;
       if (premiseErrBox) premiseErrBox.innerHTML = "";
       const fd = new FormData(premiseForm);
       const payload = {

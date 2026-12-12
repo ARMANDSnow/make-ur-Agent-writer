@@ -30,7 +30,7 @@ from typing import Iterable, List, Optional, Sequence
 
 from .. import readiness_catalog
 from ._naming import WORKSPACE_NAME_HTML_PATTERN
-from .icons import BRAND, FAVICON, PRINT_CORNER, RIVER, icon
+from .icons import BRAND, FAVICON, icon
 from .jobs import _default_budget_cny
 
 # iter063 Part C: the readiness catalog is a build-time constant; serialize it
@@ -221,7 +221,6 @@ def _sidebar(workspaces: Iterable[str], active_workspace: str = "", active_secti
         '<nav class="sidebar-section" aria-label="当前作品">'
         + "".join(sections)
         + '</nav>'
-        + RIVER
         + '<details class="sidebar-library">'
         f'<summary>{icon("library")}切换作品<span>{len(items)}</span></summary>'
         f'<div class="sidebar-library-list">{work_html}</div>'
@@ -1193,7 +1192,8 @@ def render_workspace_jobs(name: str, workspaces: Iterable[str]) -> str:
 # ---------------------------------------------------------------------------
 
 
-def render_wizard() -> str:
+def _creation_sheet(entry: str, *, landing: bool = False) -> str:
+    """The desk and the standalone wizard share a single set of confirmation forms."""
     # One naming rule for both creation paths and the server-side form handlers.
     def name_field(prefix: str) -> str:
         return f"""
@@ -1205,69 +1205,21 @@ def render_wizard() -> str:
           <small id="{prefix}-workspace-help">不超过 32 个字，支持中文、字母、数字、下划线，短横线只能放在中间。</small>
         </div>"""
 
-    main = f"""
+    return f"""
     <div class="wizard-sheet">
-      <header class="page-header">
+      <header class="page-header" id="creation-header"{" hidden" if landing else ""}>
         <div class="titles"><h1>创建作品</h1></div>
         <div id="wizard-mode-card" role="status">正在确认运行方式…</div>
       </header>
 
-      <section id="panel-type" aria-labelledby="type-title">
-        <h2 id="type-title" tabindex="-1">选择创作方式</h2>
-        <div id="type-form">
-          <a class="wizard-choice" href="/wizard?type=novel" data-create="novel">
-            <svg viewBox="0 0 320 148" aria-hidden="true" fill="none">
-              <circle cx="197" cy="52" r="29" fill="#b64b34"/>
-              <path fill="#c3c9bb" d="M12 87 93 36l51 30 25-8 38 15 28-24 73 38Z"/>
-              <path fill="#7c9291" d="m41 85 50-20 20 4 15-6 34 13 24-9 14 5 31-12 53 25Z"/>
-              <path fill="#35515a" d="m150 86 35-8 17 2 35-10 54 16Z"/>
-              <path d="M15 90h290m-276 5h29m204 0h26m-24 5h13M56 41q7-2 12 4 1-7 9-10m-1 0q3-9 11-8m46 16q5-2 8 4 2-6 10-6"
-                    stroke="#293f4b" stroke-width="1.4" stroke-linecap="round"/>
-              <path fill="#263945" d="m50 116 36-34 74 21 74-21 36 34q-44-9-100 12h-20q-47-19-100-12Z"/>
-              <path fill="#fff9ed" stroke="#263945" stroke-width="1.7" stroke-linejoin="round"
-                    d="M160 123q-40-23-103-12l31-39q44-3 72 19 36-25 72-19l31 39q-63-11-103 12Z"/>
-              <path stroke="#263945" stroke-width="1.5" d="M160 91v32M65 109q54-9 93 13m97-13q-48-10-92 12"/>
-              <path stroke="#8a9083" d="M93 81q33 0 55 14m-60-8q32-2 57 11m-62-5q27-3 52 5m37-3q22-14 55-14m-52 17q27-13 57-11m-44 11q20-7 48-5"/>
-              <path fill="#b64b34" d="m188 84 10-3q12 13 11 49l-7-6-6 8q4-32-8-48Z"/>
-            </svg>
-            <span class="choice-copy"><strong>从本地原文创建</strong>
-              <span>导入已有小说，选一章接着写。</span>
-              <small>TXT 或 EPUB</small>
-            </span>
-          </a>
-          <a class="wizard-choice" href="/wizard?type=premise" data-create="premise">
-            <svg viewBox="0 0 320 148" aria-hidden="true" fill="none">
-              <circle cx="111" cy="55" r="32" fill="#cb8559"/>
-              <path fill="#b6b0a0" d="m46 111 65-52 151 11-57 61Z"/>
-              <path fill="#fff9ed" stroke="#273c48" stroke-width="1.6" d="m46 104 71-55 142 17-56 56Z"/>
-              <path d="m70 94 133 15M81 86l130 15M92 78l127 15M103 70l123 15M114 62l120 15"
-                    stroke="#c7c3b4" stroke-width="1.1"/>
-              <path d="M95 89q29-28 29-15t18 3q8-6 4 1t13 1m-15 13q8-7 14-7"
-                    stroke="#b64b34" stroke-width="1.8" stroke-linecap="round"/>
-              <path fill="#273c48" d="M184 51 251 15q12-4 16 10l-61 46Z"/>
-              <path fill="#ede1bc" d="m202 42 4-2 14 20-4 3Z"/>
-              <path stroke="#c8cabb" d="m218 39 37-21"/>
-              <path fill="#fbedd1" stroke="#273c48" stroke-width="2" stroke-linejoin="round"
-                    d="m190 48 15 22-22 1-25 14 13-25Z"/>
-              <circle cx="179" cy="69" r="3.5" fill="#273c48"/>
-              <path stroke="#273c48" stroke-width="1.6" d="m158 85 21-16m14-17 12 17M36 115h43m-51-6h13m198 3h49m-58 6h23"/>
-              <circle cx="115" cy="91" r="2" fill="#b64b34"/>
-            </svg>
-            <span class="choice-copy"><strong>创建原创故事</strong>
-              <span>从一句话立意开始，构思新故事。</span>
-              <small>可选 AI 扩写设定</small>
-            </span>
-          </a>
-        </div>
-        <div class="form-actions"><a class="btn btn-ghost" href="/library">返回书架</a></div>
-      </section>
+      {entry}
 
       <section class="card" id="panel-upload" hidden>
         <div class="card-header"><h2 tabindex="-1">导入本地原文</h2></div>
         <div class="card-body">
-          <form id="wizard-form" enctype="multipart/form-data" class="stack">
+          <form id="wizard-form" method="post" autocomplete="off" enctype="multipart/form-data" class="stack">
             {name_field("upload")}
-            <div class="field">
+            <div class="field" id="upload-field">
               <label for="upload-file">小说文件</label>
               <div class="wizard-upload">
                 <svg viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor"
@@ -1301,11 +1253,11 @@ def render_wizard() -> str:
       <section class="card" id="panel-premise" hidden>
         <div class="card-header"><h2 tabindex="-1">写下故事立意</h2></div>
         <div class="card-body">
-          <form id="premise-form" class="stack">
+          <form id="premise-form" method="post" autocomplete="off" class="stack">
             {name_field("premise")}
-            <div class="field">
+            <div class="field" id="premise-field">
               <label for="premise-text">一句话立意</label>
-              <textarea id="premise-text" name="premise" rows="4" maxlength="2000" required
+              <textarea id="premise-text" name="premise" rows="4" maxlength="2000" autocomplete="off" required
                         aria-describedby="premise-text-help" placeholder="主角是谁？想要什么？又有什么阻碍？"></textarea>
               <small id="premise-text-help">之后仍可在工作台修改设定。<span id="premise-length">0 / 2000</span></small>
             </div>
@@ -1327,10 +1279,34 @@ def render_wizard() -> str:
         <div class="card-body" id="progress-body"><p class="muted" role="status">等待任务开始…</p></div>
       </section>
     </div>"""
+
+
+def render_wizard() -> str:
+    entry = f"""
+      <section id="panel-type" aria-labelledby="type-title">
+        <h2 id="type-title" tabindex="-1">选择创作方式</h2>
+        <div id="type-form">
+          <a class="wizard-choice" href="/wizard?type=novel" data-create="novel">
+            {icon("upload")}
+            <span class="choice-copy"><strong>从本地原文创建</strong>
+              <span>导入已有小说，选一章接着写。</span>
+              <small>TXT 或 EPUB</small>
+            </span>
+          </a>
+          <a class="wizard-choice" href="/wizard?type=premise" data-create="premise">
+            {icon("workbench")}
+            <span class="choice-copy"><strong>创建原创故事</strong>
+              <span>从一句话立意开始，构思新故事。</span>
+              <small>可选 AI 扩写设定</small>
+            </span>
+          </a>
+        </div>
+        <div class="form-actions"><a class="btn btn-ghost" href="/library">返回书架</a></div>
+      </section>"""
     return _render_shell(
         title="新建作品 · 续写工作台",
         page_kind="wizard",
-        main_html=main,
+        main_html=_creation_sheet(entry),
         breadcrumb_html=_crumbs([("书架", "/library"), ("新建作品", None)]),
         topbar_actions_html=_topbar_actions(current="wizard"),
         sidebar_html="",
@@ -1391,44 +1367,53 @@ def render_settings() -> str:
 
 
 def render_landing() -> str:
-    main = f"""
-    <header class="frontispiece">
-      <div class="print-frame" aria-hidden="true">{PRINT_CORNER * 4}</div>
-      <div class="front-copy">
-        <time id="desk-date" hidden></time>
-        <h1>写下一章<span aria-hidden="true">。</span></h1>
-        <p>从一句灵感开始，或让未完的故事继续。</p>
-        <div class="cluster">
-          <a class="btn btn-primary" href="/wizard?type=novel">{icon("folio")}导入续写</a>
-          <a class="btn btn-secondary" href="/wizard?type=premise">{icon("brush")}原创开书</a>
+    entry = f"""
+    <div id="panel-type" class="writing-desk">
+      <header class="desk-intro">
+        {BRAND}
+        <h1>今天想写点什么？</h1>
+      </header>
+      <section class="composer" id="type-form" aria-label="开始创作">
+        <div id="desk-slot"></div>
+        <div class="composer-tools">
+          <button type="button" id="desk-import" title="导入 TXT 或 EPUB 文件">
+            {icon("clip")}<span>导入文件</span>
+          </button>
+          <div class="composer-modes" role="group" aria-label="创作方式">
+            <a href="/wizard?type=premise" data-create="premise" aria-current="true">{icon("workbench")}原创</a>
+            <a href="/wizard?type=novel" data-create="novel">{icon("chapters")}续写</a>
+          </div>
+          <span id="desk-count" hidden></span>
+          <button type="button" id="desk-next" aria-label="下一步，填写作品名" title="下一步，填写作品名"
+                  aria-keyshortcuts="Control+Enter Meta+Enter">{icon("up")}</button>
         </div>
-      </div>
-      <img class="front-print" src="/static/crane.webp" width="1536" height="1024"
-           alt="" fetchpriority="high">
-    </header>
-    <section id="recent-works" aria-labelledby="recent-label" hidden>
-      <div class="desk-heading">
-        <h2 id="recent-label">最近创作</h2>
-        <a href="/library">全部作品{icon("arrow")}</a>
-      </div>
-      <div class="recent-works-list"></div>
-    </section>
-    <section id="idea-drawer" aria-labelledby="ideas-label" hidden>
-      <div class="desk-heading">
-        <h2 id="ideas-label">灵感签</h2>
-        <button type="button" id="shuffle-ideas">{icon("shuffle")}换一组</button>
-      </div>
-      <div class="idea-list" aria-live="polite"></div>
-    </section>"""
+        <div role="alert" id="desk-error"></div>
+      </section>
+      <section id="recent-works" aria-labelledby="recent-label" hidden>
+        <div class="desk-heading">
+          <h2 id="recent-label">{icon("clock")}最近创作</h2>
+          <a href="/library">全部作品{icon("arrow")}</a>
+        </div>
+        <div class="recent-works-list"></div>
+      </section>
+      <section id="idea-drawer" aria-labelledby="ideas-label" hidden>
+        <div class="desk-heading">
+          <h2 id="ideas-label">{icon("spark")}灵感推荐</h2>
+          <button type="button" id="shuffle-ideas">{icon("shuffle")}换一组</button>
+        </div>
+        <div class="idea-list" aria-live="polite"></div>
+      </section>
+    </div>"""
     return _render_shell(
         title="续写工作台 · 小说创作与续写",
         page_kind="landing",
-        main_html=main,
+        main_html=_creation_sheet(entry, landing=True),
         breadcrumb_html=(
             '<span class="here">首页</span>'
             '<a href="/library" data-leave-guard>书架</a>'
         ),
         topbar_actions_html=_topbar_actions(current="landing"),
+        extra_scripts='<script src="/static/wizard.js"></script>',
     )
 
 

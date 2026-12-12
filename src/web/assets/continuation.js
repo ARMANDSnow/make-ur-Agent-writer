@@ -155,7 +155,7 @@
         ' 章</span></div></div><small id="arc-cut-note"></small></div>';
     }
     function bindChapterPicker() {
-      // The select is authoritative. The bookmark only adjusts the selected
+      // The select is authoritative. The slider only adjusts the selected
       // option by book order, including repeated chapter numbers across volumes.
       const cut = el("arc-cut");
       const position = el("arc-position");
@@ -164,7 +164,7 @@
         position.value = String(end);
         position.setAttribute("aria-valuetext", end ? chapterName(end) : "尚未选择起点");
         position.style.setProperty("--arc-position", (100 * end / rows.length) + "%");
-        el("arc-selection").textContent = end ? "全书第 " + number(end) + " 章" : "拖动书签选章";
+        el("arc-selection").textContent = end ? "全书第 " + number(end) + " 章" : "拖动滑块选章";
         const lookback = end ? Math.min(4, Math.max(0, end - 10)) : 4;
         el("arc-cut-note").textContent = (end
           ? "将整理全书第 " + number(Math.max(1, end - 9)) + (end > 1 ? " 至 " + number(end) : "") + " 章"
