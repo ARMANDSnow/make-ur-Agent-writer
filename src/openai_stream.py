@@ -81,6 +81,9 @@ async def _receive(kwargs: dict[str, Any], check: Callable[[], None]) -> tuple[s
             if chunk.usage is not None:
                 raw_usage = chunk.usage.model_dump()
                 usage = {key: raw_usage[key] for key in ("prompt_tokens", "completion_tokens") if key in raw_usage}
+                details = raw_usage.get("prompt_tokens_details")
+                if isinstance(details, dict) and details.get("cached_tokens") is not None:
+                    usage["cache_read_tokens"] = details["cached_tokens"]
             if chunk.choices:
                 choice = chunk.choices[0]
                 if choice.finish_reason is not None:

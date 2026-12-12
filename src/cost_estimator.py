@@ -19,7 +19,7 @@ from .utils import read_json
 PROMPT_USD_PER_M = 0.27
 CACHE_READ_USD_PER_M = 0.07
 RESPONSE_USD_PER_M = 1.10
-USD_TO_CNY = 7.2
+USD_TO_CNY = 6.7
 
 # iter078 P1-2: 按 model 前缀查表（USD per 1M tokens：prompt / cache_read /
 # response）。此前三个常量对所有 model 生效——换 model 后成本仍按 deepseek
@@ -65,6 +65,14 @@ def has_known_model_pricing(model: str) -> bool:
     if not name:
         return False
     return any(_matches_pricing_family(name, prefix) for prefix in MODEL_PRICING)
+
+
+def has_metered_model_pricing(model: str) -> bool:
+    """Only the local simulator can use the zero-cost mock price."""
+    name = str(model or "").strip().lower()
+    return name == "mock" or any(
+        prefix != "mock" and _matches_pricing_family(name, prefix) for prefix in MODEL_PRICING
+    )
 
 
 def _mock_pricing_override() -> Tuple[float, float, float] | None:

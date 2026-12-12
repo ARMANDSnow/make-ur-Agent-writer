@@ -648,6 +648,11 @@ def check_write_readiness(
     recommended: List[str] = []
     cmd_prefix = _main_cmd_prefix()
 
+    from .continuation import needs_decision
+
+    if needs_decision():
+        blockers.append("story_decision_required")
+
     # iter 051b (F6): presence gate routed through the centralized
     # start_point.enforce_consistency (same entry-point plot_planner uses);
     # blocker string unchanged.

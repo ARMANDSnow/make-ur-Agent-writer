@@ -223,6 +223,28 @@ _LLM_MODEL_CONFIGS: ContextVar[dict[str, Dict[str, Any]] | None] = ContextVar(
 _LLM_ACCOUNTING_DEGRADED: ContextVar[bool | None] = ContextVar(
     "llm_accounting_degraded", default=None
 )
+_USAGE_METER: ContextVar[Any] = ContextVar("usage_meter", default=None)
+
+
+def usage_meter_active() -> bool:
+    return _USAGE_METER.get() is not None
+
+
+@contextmanager
+def llm_usage_meter_scope(on_usage):
+    """Meter chapter-authorized work without imposing a monetary ceiling."""
+    limit = _LLM_REQUEST_LIMIT.get()
+    deadline = _LLM_DEADLINE.get()
+    if (not callable(on_usage) or not limit or not limit[0]
+            or deadline is None or not math.isfinite(deadline)):
+        raise ValueError("metered writing needs a usage sink, attempt limit and deadline")
+    token = _USAGE_METER.set(on_usage)
+    accounting = _LLM_ACCOUNTING_DEGRADED.set(False)
+    try:
+        yield
+    finally:
+        _LLM_ACCOUNTING_DEGRADED.reset(accounting)
+        _USAGE_METER.reset(token)
 
 
 @contextmanager
@@ -332,6 +354,11 @@ def _claim_model_request(model: str = "", *, reserved_cost_cny: float = 0.0) -> 
             "paid model accounting is unavailable after telemetry failure"
         )
     budget_state = _LLM_BUDGET_CHECK.get()
+    if _USAGE_METER.get() is not None:
+        from .cost_estimator import has_metered_model_pricing
+
+        if not has_metered_model_pricing(model):
+            raise LLMPricingUnavailable("missing API pricing for metered writing")
     if budget_state is not None:
         budget_cny, cost_check, require_known_pricing = budget_state
         if require_known_pricing:
@@ -684,7 +711,9 @@ class LLMClient:
                 # no allowance.
                 from .cost_estimator import cost_cny as _cost_cny
 
-                reserved_cost = _cost_cny(
+                # Metered work has no monetary ceiling. In particular, never
+                # invoke the legacy unknown-model price fallback on this path.
+                reserved_cost = 0 if usage_meter_active() and _LLM_BUDGET_CHECK.get() is None else _cost_cny(
                     int(request_meta.get("prompt_bytes", 0) or 0),
                     0,
                     max_tokens,
@@ -1080,9 +1109,16 @@ class LLMClient:
             record["response_tokens"] = int(
                 usage.get("completion_tokens", usage.get("response_tokens", record.get("response_tokens", 0))) or 0
             )
-            record["cache_read_tokens"] = int(
-                usage.get("cache_read_tokens", usage.get("prompt_cache_hit_tokens", 0)) or 0
-            )
+            details = usage.get("prompt_tokens_details")
+            cached = details.get("cached_tokens", 0) if isinstance(details, dict) else 0
+            cached = next((v for v in (
+                usage.get("cache_read_tokens"), usage.get("prompt_cache_hit_tokens"), cached,
+            ) if v is not None), 0)
+            if usage_meter_active() and (type(cached) is not int or not 0 <= cached <= record["prompt_tokens"]):
+                record["usage_reliable"] = False
+                _LLM_ACCOUNTING_DEGRADED.set(True)
+                cached = 0
+            record["cache_read_tokens"] = int(cached or 0)
             record["cache_write_tokens"] = int(
                 usage.get("cache_write_tokens", usage.get("prompt_cache_miss_tokens", 0)) or 0
             )
@@ -1099,6 +1135,9 @@ class LLMClient:
             record["attempt"] = attempt
         if error is not None:
             error_code = public_llm_failure_reason(error)
+            if usage_meter_active() and status == "retry_error" and error_code == "submission_unknown":
+                record.update(usage_unknown=True, usage_reliable=False)
+                _LLM_ACCOUNTING_DEGRADED.set(True)
             error_type = safe_exception_type_name(error)
             candidate_trace_id = trace_id or _safe_exception_attr(error, "trace_id")
             if not isinstance(candidate_trace_id, str) or re.fullmatch(r"[a-f0-9]{32}", candidate_trace_id) is None:
@@ -1112,6 +1151,9 @@ class LLMClient:
         from . import paths
         log_path = paths.llm_calls_log_path() if paths.workspace_name() else (ROOT / "logs" / "llm_calls.jsonl")
         append_jsonl(log_path, record)
+        meter = _USAGE_METER.get()
+        if meter is not None:
+            meter(record)
 
     def _prepare_messages(
         self, messages: List[Dict[str, str]], cache_segments: Optional[List[Dict[str, Any]]]
@@ -1187,6 +1229,14 @@ class LLMClient:
         # byte-identical legacy behavior. (Same opt-in pattern as iter 019's
         # WRITER_FORCE_FAIL.)
         if self.task == "write":
+            if _USAGE_METER.get() is not None and not os.getenv("MOCK_WRITER_CHARS"):
+                # The guided offline demo must be able to cross a planning
+                # window without changing either the legacy mock or review rules.
+                return "\n\n".join(
+                    f"【离线试写 · {n}】这段文字用于演示从细纲到审稿的流程。"
+                    "正文由本地模拟器生成，只用于检查章节衔接、保存和恢复功能。"
+                    for n in range(1, 76)
+                )
             # 052 铁律⑨ B-L1：clamp 防呆——极端 env 值不应让测试进程 OOM。
             pad = min(_env_int("MOCK_WRITER_CHARS", 0), 1_000_000)
             if pad > 0:
@@ -1213,6 +1263,14 @@ class LLMClient:
     def _mock_json(self, response_model: type[BaseModel], messages: List[Dict[str, str]]) -> BaseModel:
         name = response_model.__name__
         payload: Dict[str, Any]
+        if name == "Direction":
+            return response_model(
+                main="主角沿着前文未解的线索寻找证人，逐步发现身边的人隐瞒了关键事实。",
+                ending="最终由主角公开证据，承担揭露真相的后果。",
+                characters="主角与同伴因隐瞒产生隔阂，最终靠各自的选择重建信任。",
+            )
+        if name == "PlotCheck":
+            return response_model(kind="continue", question="", options=[])
         if name == "ChapterExtraction":
             user = "\n".join(m.get("content", "") for m in messages if m.get("role") == "user")
             chapter_id = _field_from_prompt(user, "chapter_id") or "mock_chapter"

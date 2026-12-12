@@ -91,6 +91,7 @@ _DASHBOARD_PARTS = (
     "plan.js",
     "trash.js",
     "workbench.js",
+    "continuation.js",
     "chapters.js",
     "activity.js",
     "boot.js",

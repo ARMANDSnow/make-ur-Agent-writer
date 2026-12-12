@@ -25,6 +25,12 @@ from typing import Dict
 
 # kind -> presentation. Order is documentation only.
 KINDS: Dict[str, Dict[str, str]] = {
+    "story_decision_required": {
+        "label": "自动续写需要确认",
+        "cause": "请先处理重要情节选择，或核对上次自动续写的状态。",
+        "cta_action": "go_continuation",
+        "cta_label": "查看自动续写",
+    },
     "start_point_missing": {
         "label": "未设置续写起点",
         "cause": "先选定从原作哪一章之后开始续写，之后才能生成章节计划。",

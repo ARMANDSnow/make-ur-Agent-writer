@@ -94,6 +94,12 @@ class BoundedStreamTests(unittest.TestCase):
         self.assertEqual(self.factory.call_args.kwargs['max_retries'], 0)
         self.assertTrue(self.stream.closed and self.closed)
 
+    def test_native_cached_tokens_survive_the_stream_boundary(self):
+        usage = {'prompt_tokens': 7, 'completion_tokens': 3, 'prompt_tokens_details': {'cached_tokens': 4}}
+        self.setup_transport([chunk('ok', 'stop'), chunk(usage=usage)])
+        _, response = transport.receive(self.kwargs, lambda: None)
+        self.assertEqual(response['usage'], {'prompt_tokens': 7, 'completion_tokens': 3, 'cache_read_tokens': 4})
+
     def test_missing_usage_is_not_synthesized(self):
         self.setup_transport([chunk('ok', 'stop')])
         _, response = transport.receive(self.kwargs, lambda: None)

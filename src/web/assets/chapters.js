@@ -84,11 +84,9 @@
       box.innerHTML = "";                       // 静态文案，无用户输入拼接
       const div = document.createElement("div");
       div.className = "empty-state";
-      const orn = document.createElement("span");
-      orn.className = "ornament"; orn.textContent = "✦";
       const h = document.createElement("h3"); h.textContent = title;   // textContent 安全
       const p = document.createElement("p"); p.className = "muted"; p.textContent = body || "";
-      div.appendChild(orn); div.appendChild(h); div.appendChild(p);
+      div.appendChild(h); div.appendChild(p);
       box.appendChild(div);
     }
 
@@ -316,12 +314,59 @@
     bindLintJump();
     const num = window.CHAPTER_NO;
     if (!num) return;
+    bindChapterReference(num);
     bindDraftEditor(num);
     try {
       await refreshChapterDetail(num);
     } catch (err) {
       renderChapterDetailLoadError(err);
     }
+  }
+  function bindChapterReference(num) {
+    const fold = document.getElementById("chapter-reference");
+    const body = document.getElementById("chapter-reference-body");
+    if (!fold || !body) return;
+    let loading = false;
+    let loaded = false;
+    fold.addEventListener("toggle", async function () {
+      if (!fold.open || loading || loaded) return;
+      loading = true;
+      body.textContent = "正在读取本章细纲…";
+      try {
+        const data = await fetchJson(wsUrl("/plan"));
+        const rows = data && data.plan && data.plan.chapters;
+        const chapter = Array.isArray(rows) && rows.find(row => row && Number(row.chapter_no) === num);
+        const events = chapter && Array.isArray(chapter.key_events)
+          ? chapter.key_events.filter(event => typeof event === "string" && event.trim()) : [];
+        body.innerHTML = planConsistencyNotice(data.outline_consistency);
+        const textFields = chapter ? [chapter.plot_purpose, chapter.opening_scene, chapter.ending_hook] : [];
+        const labels = ["本章目的", "开场", "结尾"];
+        const hasDetail = textFields.some(value => typeof value === "string" && value.trim());
+        if (!hasDetail && !events.length) {
+          body.append("本章尚无已保存的情节细纲。");
+        }
+        for (const [index, value] of textFields.entries()) {
+          if (typeof value !== "string" || !value.trim()) continue;
+          const paragraph = document.createElement("p");
+          paragraph.textContent = labels[index] + "：" + value.trim();
+          body.appendChild(paragraph);
+        }
+        if (events.length) {
+          const list = document.createElement("ol");
+          for (const event of events) {
+            const item = document.createElement("li");
+            item.textContent = event;
+            list.appendChild(item);
+          }
+          body.appendChild(list);
+        }
+        loaded = true;
+      } catch {
+        body.textContent = "细纲读取失败。收起后再次展开即可重试。";
+      } finally {
+        loading = false;
+      }
+    });
   }
   function renderChapterDetailLoadError(err) {
     const errorHtml = renderErrorCard(err);

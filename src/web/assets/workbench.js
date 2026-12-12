@@ -298,7 +298,7 @@
     if (continuation) {
       // 续写书：给 empty-state 占位，避免「功能去哪了」的疑惑（前端审查 P2-F）
       fold.hidden = false;
-      if (body) body.innerHTML = '<div class="empty-state">✦ 风格卡仅用于自创书<p class="muted">续写作品文风以原著为准。</p></div>';
+      if (body) body.innerHTML = '<div class="empty-state">风格卡仅用于自创书<p class="muted">续写作品文风以原著为准。</p></div>';
       return;
     }
     fold.hidden = false;
@@ -651,10 +651,10 @@
     const bar = document.getElementById("workbench-stepbar");
     if (!bar) return;
     const steps = [
-      { key: "prepare", label: "① 准备设定", target: "stage-prepare-card", done: !!st.has_kb, locked: false },
-      { key: "outline", label: "② 生成大纲", target: "stage-outline-card", done: !!st.has_outline, locked: !st.has_kb },
-      { key: "plan", label: "③ 生成细纲", target: "stage-plan-card", done: !!st.has_plan, locked: !st.has_outline },
-      { key: "write", label: "④ 撰写正文", target: "stage-write-card", done: st.stage === "done", locked: !st.has_plan },
+      { key: "prepare", label: "准备设定", target: "stage-prepare-card", done: !!st.has_kb, locked: false },
+      { key: "outline", label: "生成大纲", target: "stage-outline-card", done: !!st.has_outline, locked: !st.has_kb },
+      { key: "plan", label: "生成细纲", target: "stage-plan-card", done: !!st.has_plan, locked: !st.has_outline },
+      { key: "write", label: "撰写正文", target: "stage-write-card", done: st.stage === "done", locked: !st.has_plan },
     ];
     steps.forEach(function (s) {
       const card = document.getElementById(s.target);
@@ -673,17 +673,15 @@
       }
       marker.textContent = state;
     });
-    bar.innerHTML = steps.map(function (s) {
+    bar.innerHTML = steps.map(function (s, index) {
       const current = st.stage === s.key;
+      const state = s.locked ? "待准备" : s.done ? "已完成" : current ? "当前阶段" : "可进入";
       const cls = "step" + (s.locked ? " locked" : s.done ? " done" : current ? " current" : "");
-      const mark = s.locked ? '<span class="step-glyph lock" aria-hidden="true">🔒</span>'
-        : s.done ? '<span class="step-glyph tick" aria-hidden="true">✓</span>'
-        : '<span class="step-glyph" aria-hidden="true">·</span>';
-      if (s.locked) {
-        return '<li class="' + cls + '" aria-disabled="true">' + mark + escapeHtml(s.label) + "</li>";
-      }
+      const label = '<span class="stage-number" aria-hidden="true">0' + (index + 1) + '</span>' +
+        '<span>' + escapeHtml(s.label) + '</span><small>' + state + '</small>';
+      if (s.locked) return '<li class="' + cls + '" aria-disabled="true">' + label + '</li>';
       return '<li class="' + cls + '"' + (current ? ' aria-current="step"' : '') +
-        '><a href="#' + s.target + '">' + mark + escapeHtml(s.label) + "</a></li>";
+        '><a href="#' + s.target + '">' + label + '</a></li>';
     }).join("");
   }
   let recoveredWorkbenchJobId = "";
@@ -1369,7 +1367,6 @@
     const cfg = ctaConfig(kind, primary || {});
     let html = '<div class="readiness-primary">' +
       '<div class="copy">' +
-      '<p class="eyebrow ornament">下一步</p>' +
       '<h3>' + escapeHtml(status === "blocked" ? cfg.label : status === "warn" ? "可以续写，但有提示" : status === "ready" ? "续写入口已就绪" : "状态待确认") + "</h3>" +
       '<p>' + escapeHtml(status === "blocked" ? (cfg.hint || "请先处理阻断项。") : status === "warn" ? "建议看一眼检查提示，但不影响开始写作。" : status === "ready" ? "参数与前置内容都已通过检查。" : "没有开始生成，请刷新状态后再继续。") + "</p>" +
       "</div>" +

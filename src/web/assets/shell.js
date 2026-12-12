@@ -393,6 +393,10 @@
       const btn = ev.target && ev.target.closest ? ev.target.closest("[data-cta-action]") : null;
       if (!btn) return;
       const action = btn.getAttribute("data-cta-action") || "";
+      if (action === "go_continuation") {
+        requestNavigation(wsHref("/continuation"));
+        return;
+      }
       if (action === "go_plan") {
         requestNavigation(wsHref("/plan"));
         return;
@@ -602,6 +606,7 @@
   function ctaActionHref(action) {
     switch (action) {
       case "go_plan": return wsHref("/plan");
+      case "go_continuation": return wsHref("/continuation");
       case "run_debate": return wsHref("/workbench") + "#stage-outline-card";
       case "run_prepare":
       case "run_rebuild_for_start": return wsHref("/workbench") + "#stage-prepare-card";
@@ -619,7 +624,7 @@
   }
   function emptyState(title, body, ctaHtml) {
     return (
-      '<div class="empty-state"><span class="ornament">✦</span>' +
+      '<div class="empty-state">' +
       '<h3>' + escapeHtml(title) + '</h3>' +
       '<p class="muted">' + escapeHtml(body || "") + '</p>' +
       (ctaHtml ? '<div class="cta">' + ctaHtml + '</div>' : '') +

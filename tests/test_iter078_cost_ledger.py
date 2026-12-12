@@ -35,7 +35,7 @@ class ModelPricingTests(unittest.TestCase):
         # 旧调用方（不带 model）必须与 iter078 前逐字节同值
         legacy = cost_cny(1_000_000, 200_000, 100_000)
         expected = (
-            (800_000 * 0.27 + 200_000 * 0.07 + 100_000 * 1.10) / 1e6 * 7.2
+            (800_000 * 0.27 + 200_000 * 0.07 + 100_000 * 1.10) / 1e6 * 6.7
         )
         self.assertAlmostEqual(legacy, expected)
 
@@ -50,7 +50,7 @@ class ModelPricingTests(unittest.TestCase):
 
     def test_gpt_55_effort_alias_uses_explicit_family_price(self) -> None:
         self.assertTrue(cost_estimator.has_known_model_pricing("openai/gpt-5.5-low"))
-        expected = (800_000 * 5.0 + 200_000 * 0.5 + 100_000 * 30.0) / 1e6 * 7.2
+        expected = (800_000 * 5.0 + 200_000 * 0.5 + 100_000 * 30.0) / 1e6 * 6.7
         self.assertAlmostEqual(
             cost_cny(
                 1_000_000,

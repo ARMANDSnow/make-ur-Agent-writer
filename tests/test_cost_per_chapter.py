@@ -36,12 +36,12 @@ class CostPerChapterTests(unittest.TestCase):
                 f.write(json.dumps(call) + "\n")
 
     def test_cost_cny_basic_math(self) -> None:
-        """Iter 024 P3 shared helper. 10K prompt (5K cache hit) + 2K resp ≈ ¥0.028."""
+        """Iter 024 P3 shared helper. 10K prompt (5K cache hit) + 2K resp ≈ ¥0.026."""
         from src.cost_estimator import cost_cny
         c = cost_cny(10000, 5000, 2000)
         # non_cache=5000 * 0.27/1M + cache 5000 * 0.07/1M + resp 2000 * 1.1/1M
-        # = 0.00135 + 0.00035 + 0.0022 = 0.0039 USD ≈ ¥0.0281
-        self.assertAlmostEqual(c, 0.0281, places=3)
+        # = 0.00135 + 0.00035 + 0.0022 = 0.0039 USD ≈ ¥0.02613
+        self.assertAlmostEqual(c, 0.02613, places=3)
 
     def test_cost_cny_handles_negative_gracefully(self) -> None:
         from src.cost_estimator import cost_cny
@@ -49,7 +49,7 @@ class CostPerChapterTests(unittest.TestCase):
         self.assertEqual(cost_cny(0, 0, 0), 0.0)
         c = cost_cny(1000, 5000, 0)  # cache > prompt
         # non_cache=max(1000-5000,0)=0, cache_read still costs
-        # = 0 + 5000*0.07/1M + 0 = 0.00035 USD ≈ ¥0.00252
+        # = 0 + 5000*0.07/1M + 0 = 0.00035 USD ≈ ¥0.002345
         self.assertGreater(c, 0)
         self.assertLess(c, 0.01)
 

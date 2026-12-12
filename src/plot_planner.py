@@ -95,6 +95,8 @@ def generate_chapter_plan(
     require_start_point: bool = False,
     allow_stale_outline: bool = False,
     preserve_tail: bool = False,
+    author_guidance: str = "",
+    author_decisions: str = "",
 ) -> Dict[str, Any]:
     """Iter 024 P2: append mode. When ``append_count > 0``, preserves
     chapters 1..from_chapter from the existing chapter_plan.json and
@@ -247,6 +249,8 @@ def generate_chapter_plan(
         existing_tail=existing_tail_block,
         starting_chapter_no=starting_chapter_no,
     )
+    if author_guidance:
+        prompt += "\n\n作者已确认的长线与决定（优先于旧细纲）：\n" + author_guidance
     result = client.complete_json(
         [
             {
@@ -299,6 +303,11 @@ def generate_chapter_plan(
     # (盘面实证：052 的毒 chapter_plan.json 四码全绿). Not part of the
     # plan_fingerprint whitelist, so existing chapter meta fingerprints are
     # untouched.
+    if author_decisions:
+        # Existing writers, reviewers and item fingerprints share plot_purpose.
+        # Never retrofit a new decision onto a previously written chapter.
+        for chapter in new_chapters:
+            chapter["plot_purpose"] = f"作者决定（优先）：{author_decisions}\n{chapter['plot_purpose']}"
     data["outline_sha256"] = sha256_text(outline)
     if acknowledged_codes:
         # 审查 A9: an escape-hatch pass must leave an audit trail — the plan

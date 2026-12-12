@@ -66,6 +66,10 @@ def write_chapters(
     seed_feedback: str = "",
     resume_partial: bool = False,
 ) -> List[Dict[str, Any]]:
+    from .continuation import needs_decision
+
+    if needs_decision():
+        raise ValueError("story_decision_required")
     # iter 053b（审查 B3）seed_feedback：跨 retry 周期反馈播种。book_runner 的
     # 每个 retry 周期先归档全部产物（含 review.json）再调本函数，而本函数每章
     # feedback 从零起步——外审 block 拒因随归档消失，下一周期第一稿完全失忆

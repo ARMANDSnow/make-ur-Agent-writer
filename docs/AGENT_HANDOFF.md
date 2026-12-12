@@ -6,12 +6,12 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 172 / 2026-12-03 |
-| Accepted implementation commit | `b5fe6351a00f7e332654f1d6ea2e255c5a757c01` |
-| Active iteration | none（iter172 已收官） |
-| 产品主线 | 小说原创与导入续写；保留独立本地 Web、HTTP 客户端与通用 MCP（8 项小说工具） |
+| 更新时间 | iter 173 / 2026-12-12 |
+| Accepted implementation commit | `0590cc97b73678a35661a225f21725f0de8f0ef7` |
+| Active iteration | none（iter173 已收官） |
+| 产品主线 | 小说原创与导入续写。导入后默认选起点、确认长线、自动连写。保留分步工作台、CLI、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
-| GitHub | main 已同步至 iter172 收官基线；后续本地改动仅 commit 不 push，待用户验收 |
+| GitHub | 本地 main 已提交，未推送，待用户验收 |
 
 ## Capability Map
 
@@ -21,16 +21,18 @@
 | 小说创作 | debate、chapter plan、writer、5+1 review、lint/rewrite、rolling/advance | 真实 3 章和恢复通过；长篇质量与 SLA 未证明 |
 | 创作模式 | `workspace.json` schema v2 权威 `creation_mode`；原创/续写同源投影 | legacy 只读推断；损坏/未知 metadata fail-closed |
 | 失败恢复 | 动态步骤安全中文、strict-approved 完成态、exact `retry_exhausted` / 完整软性 `external_review_reject` 受控恢复、当前稿审核后的 lint 失败归档与记忆恢复 | lost/unknown/`submission_unknown` 和一般失败不自动重提 |
-| 长跑 | write-book、drive-book、supervisor、heartbeat/watchdog、预算、写锁、按全书进度补计划、逐章伏笔门禁 | 真实 3 章通过；10–20 章 capstone 尚未执行 |
-| Web | 四阶段工作台、编辑、任务恢复、搜索、版本与创作数据；响应式 Phase A–E、保存版本快照、单步取消 | 本地个人研究工具，不是公网多租户产品 |
+| 长跑 | write-book、drive-book、supervisor、heartbeat/watchdog、预算、写锁、按全书进度补计划、逐章伏笔门禁 | 此前已用真模型验证 3 章，10–20 章真模型长跑尚未执行 |
+| Web | 自动续写、四阶段工作台、编辑、恢复、搜索、版本与创作数据，支持桌面和手机 | 已有设定、旧缓存或稿件的作品从分步工作台继续 |
+| 自动续写 | 最近 10 章加定向回查至多 4 章，作者确认长线，按最多 3 章滚动细化。重大分歧写前暂停，选方案或自填后续写 | 默认授权 5 章，单次 1–200 章，累计最多 2,000 章。整理与连写分别有请求数和时限 |
+| 用量 | 自动续写按本书、模型和 API 返回累计输入、缓存与输出，按本地单价估算费用，美元兑人民币按 6.7 换算 | 无需设置总金额。缺单价、结果或计量不明时停止。分步工作台与 CLI 保留原预算规则 |
 | 安全边界 | mutation policy/intent、typed metadata-only provider failure、bounded no-follow JSONL、逐章 strict freshness、冻结计费 scope | 遥测/定价不可用时 fail-closed；`submission_unknown` 无自动出边 |
 | 通用集成 | 独立 MCP 提供八项小说工具，复用 HTTP 客户端及 Bearer 认证 | 工具分发到本机 HTTP 已实测，真实宿主联调需单独验证 |
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**：2026-12-03 记忆体系与 harness 门禁维护基线 `3e6e021`（在干净基线 `b4e8ec1` 验收），schema v3 / `canonical-novel-mock-offline`，2002 tests / 15 steps / 91 秒，run `b5217ebf54f84836bdf374564b434c54`，`tracked_scope_clean=true`（最近功能迭代 iter172 基线为 `57c7f40`）。
-- **最近本地端到端（`local-e2e`）**：iter172 在合成工作区通过本机回环 HTTP 验证首页、书架、向导与两条 404，并通过 MCP 分发器调用书目列表（见 [iter172](iterations/iteration_172_retire_modules.md)）；iter171 已在本机验证原创与续写的准备/规划/写盘及书架搜索、编辑保存、侧栏与三视口响应。
-- **最近真实模型验证（`provider-validated`）**：iter170（`5882a33`）在全新工作区完成有界 3 章续写、严格外审、跨章记忆与取消/超时恢复，完成范围再次续写零模型调用（详录见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)）。10–20 章长跑、质量稳定性及服务级 SLA 仍未证明。
+- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `0590cc9` 上通过 schema v3 / `canonical-novel-mock-offline`，2029 tests / 15 steps / 91 秒，run `e424f43e36b642b1b552259ac83ee1d9`，`tracked_scope_clean=true`。
+- **最近本地端到端（`local-e2e`）**　[iter173](iterations/iteration_173_guided_continuation.md) 用合成小说在桌面与手机视口验证导入、回查、长线修改、连写、重大选择、取消恢复、显式接管和双币种用量。另完成离线 20 章跨批次模拟与三次分歧恢复。
+- **最近真实模型验证（`provider-validated`）**　[iter170](iterations/iteration_170_novel_end_to_end_reliability.md)（`5882a33`）在全新工作区完成有界 3 章续写、严格外审、跨章记忆与取消/超时恢复，完成范围再次续写零模型调用。该证据不覆盖新 Web 自动续写。
 
 ## Retained Working Memory
 
@@ -52,7 +54,8 @@
 
 - 本地边界必须兜底空 ballot、缺字段、近似 JSON、布尔冒充整数、NaN/Infinity 与截断，不能依赖 prompt 自律。
 - 手改正文先失效当前章及后续章记忆；按章复审后用当前正文摘录恢复记忆，旧实体推进保留为失效历史；审核通过但记忆更新失败仍不可完成。
-- 滚动规划按全书进度补齐下一窗口并保留远期计划；伏笔人工确认绑定当前正文/计划/审核，证据过期恢复门禁。
+- 滚动规划按全书进度补齐下一窗口并保留远期计划。伏笔人工确认绑定当前正文、计划和审核，证据过期恢复门禁。
+- 自动续写的长线独立于本次终点。待决定、重拟中或 `awaiting_check` 时跨入口阻断直写。前文变化后重新判断，起点或规划冲突时由作者明确转为分步接管。
 - 写作完成态要求 durable 草稿、当前计划及外审完成凭证一致；同 hash 内审不证明外审完成。Reject、halt、重试耗尽或未知状态保留为可处理状态。
 - 完整失败稿仅在阶段、hash 与上下文匹配后复用，仍须完整审核；明确外审软拒稿与 `retry_exhausted` 走显式单章归档重生成恢复，付费失败恢复须在写锁内绑定终端状态、上游 freshness、指纹、claim 与当前 job ownership，不得用普通 force 替代。
 
@@ -79,13 +82,13 @@
 
 1. 独立 CLI 提取进程若并发遇到同一章缓存缺失，仍可能重复调用（执行前会复查已发布结果）。
 2. iter168 旧 entity graph 请求仍为 `submission_unknown`，无权威对账不得重提；iter170 全新工作区真实 3 章通过，10–20 章长跑仍未验证。
-3. Web 仍是本机个人研究工具，未做公网认证、多租户隔离或服务级 SLA。
+3. 自动续写的回查依赖关键词，可能漏掉早期伏笔。真模型的分歧识别、长篇连贯性和 API 计量与账单差异待验证。Web 限本机个人使用，未做公网认证、多租户隔离或服务级 SLA。
 4. provider 忽略输出 token 上限，严格费用边界未验证；评审临界评分波动可触发整章重生成；另有评审/分块进度、确认框章节范围、rolling 坏条目/较早缺口待办，以及一次未复现的工作台状态读取失败后锁定。
 
 ## Next Candidates
 
 1. 先寻找不产生新提交的 provider inspect/reconciliation 证据处理 iter168 entity graph unknown；若上游不提供查询，保持 `safe-blocked`，仅在用户再次授权后开全新 synthetic 链。
-2. 优先改善评审稳定性及明确反馈驱动修订、细化长阶段进度，随后推进 10–20 章跨窗口长跑。
+2. 仅在用户逐次明确授权后，用真模型和全新合成作品验证自动续写短程流程，关注起点、分歧时机与用量对账。随后改善评审稳定性、长阶段进度，再验证跨窗口真实长跑。
 3. 随标准验收持续检查当前小说产品的依赖边界。
 
 ## Recovery Commands
@@ -118,4 +121,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-03（在 iter172 收官后未另起迭代）：完成项目记忆体系瘦身与 harness 升级——将短剧专属历史、65 条纯短剧逐轮索引与 4 份历史过程文档归档至 [`archive/`](archive/README.md)，默认必读三文件压至 ~32 KB，README 改为固定链接指向本文，本地 `.claude/skills/` 改为指向 `.agents/skills/` 的软链接，并在 `check_agent_harness.py` 增加 40 KB 体积硬上限、README 摘要拦截与软链门禁。最近功能迭代仍为 [iter172](iterations/iteration_172_retire_modules.md)。
+2026-12-12 [iter173](iterations/iteration_173_guided_continuation.md) 将本地 Web 导入后的默认入口改为自动续写。保留旧作品、分步创作与原创路径。操作与用量说明见[上手指南](product/GETTING_STARTED.md)。
