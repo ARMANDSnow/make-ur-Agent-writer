@@ -133,3 +133,4 @@
 116. [Iteration 172 - 退役短剧入口与 Aeloon 专用集成](./iteration_172_retire_modules.md)
 117. [Iteration 173 - 导入小说的长线确认与自动连写](./iteration_173_guided_continuation.md)
 118. [Iteration 174 - 小说创作工作台与阅读界面重构](./iteration_174_writing_studio.md)
+119. [Iteration 175 - 桌面写作界面装帧与控件细节](./iteration_175_desktop_details.md)

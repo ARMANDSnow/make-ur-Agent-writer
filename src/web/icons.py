@@ -15,6 +15,40 @@ FAVICON = (
     + "%3C/svg%3E"
 )
 
+# The four impressions of the same corner keep their stroke width as the
+# frontispiece changes shape. The connecting rules are drawn in CSS.
+PRINT_CORNER = """
+<svg viewBox="0 0 56 56" width="56" height="56" fill="none" aria-hidden="true">
+  <path stroke="currentColor" d="M.5 56V.5H56M7.5 39V21A13.5 13.5 0 0 0 21 7.5H39"/>
+  <path fill="currentColor" d="m7.5 3 1.4 3.1L12 7.5 8.9 9l-1.4 3L6 9 3 7.5l3-1.4Z"/>
+  <circle fill="currentColor" cx="43" cy="7.5" r="1.2"/>
+  <circle fill="currentColor" cx="7.5" cy="43" r="1.2"/>
+</svg>"""
+
+# A quiet tailpiece for the unused space between navigation and the shelf.
+RIVER = """
+<svg class="sidebar-print" viewBox="0 0 240 104" width="240" height="104"
+     aria-hidden="true" preserveAspectRatio="xMidYMax meet">
+  <circle cx="154" cy="32" r="15" fill="#d6855f"/>
+  <path fill="#f4f1e8" d="m130 29 38 1-19 1 36 1-28 1h-27Zm16 8h28v1z"/>
+  <path fill="#bdc9be" d="M10 61 40 49l8 3 13-5 6 1 29-16 8 5 3-1 12 9 6-3 17 6 11-7
+    8 3 21-11 5 3 6-1 20 16 17 7-69 1-32-4-28 6Z"/>
+  <path fill="#96ada5" d="m14 64 18-9 10-1 26-18 6 1 6 6 7 2 15 9 9-3 10 5 36 5-44-1
+    -26 4Zm114-5 23-4 8-5 4 1 17-12 7 1 13-9 18 13 17 4-8 8-29 1-24 4Z"/>
+  <path fill="#738f88" d="m10 69 21-7 9-7 8 1 6-5 8 3 12-6 9 8 25 7-27 2 12 2-54 1Zm155-5
+    28-11 4-5 14-4 8 5 15 3-8 6-22 2 8 1Z"/>
+  <path fill="#f4f1e8" d="m12 62 56-1-28 3 69-1-35 4-28 1Zm111-6 61-1-27 3 42-1-29 4-30 1Z"/>
+  <path fill="#415f5e" d="m1 74 22-7 6-6 9-2 9 7 16 2 17 6-31 2Zm180-3 27-9 19-2-11 4 21 1Z"/>
+  <g stroke="#536f6c" stroke-linecap="round" stroke-width="1.15" fill="none">
+    <path d="m45 66 2-8 2 9m-12-3 2-11 2 12m12 3 1.5-5 2 5m154-6 2-7 1 6m5 1 2-9 1 7"/>
+    <path d="M90 18q5 0 7 4 1-5 8-7m4 11q4-1 6 2 1-3 5-4M75 26q3 0 4 2 1-2 4-3"/>
+  </g>
+  <path fill="#304c4d" d="M117 79q18 4 44-1l-7 5h-30Zm9-2 6-6h11l5 6Z"/>
+  <path fill="#c25c3f" d="m149 76 1-9 3 4v5Z"/>
+  <path stroke="#476460" d="m152 73 11 13m-14-18 3-2 3 2Z"/>
+  <path fill="#8a9b8d" d="M8 78h67l-32 1Zm68-8h41l-20 1Zm11 13h25l-17 1Zm23 3h46l-25 1Zm31 5h28l-15 1Zm28-11h31l-17 1Zm4-5h51l-36 1ZM50 88h36l-21 1Z"/>
+</svg>"""
+
 _STROKES = {
     "home": "m3 10 9-7 9 7v10h-6v-7H9v7H3Z",
     "menu": "M3 5h18M3 12h13M3 19h18",

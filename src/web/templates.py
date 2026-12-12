@@ -30,7 +30,7 @@ from typing import Iterable, List, Optional, Sequence
 
 from .. import readiness_catalog
 from ._naming import WORKSPACE_NAME_HTML_PATTERN
-from .icons import BRAND, FAVICON, icon
+from .icons import BRAND, FAVICON, PRINT_CORNER, RIVER, icon
 from .jobs import _default_budget_cny
 
 # iter063 Part C: the readiness catalog is a build-time constant; serialize it
@@ -221,7 +221,8 @@ def _sidebar(workspaces: Iterable[str], active_workspace: str = "", active_secti
         '<nav class="sidebar-section" aria-label="当前作品">'
         + "".join(sections)
         + '</nav>'
-        '<details class="sidebar-library">'
+        + RIVER
+        + '<details class="sidebar-library">'
         f'<summary>{icon("library")}切换作品<span>{len(items)}</span></summary>'
         f'<div class="sidebar-library-list">{work_html}</div>'
         '</details>'
@@ -1392,6 +1393,7 @@ def render_settings() -> str:
 def render_landing() -> str:
     main = f"""
     <header class="frontispiece">
+      <div class="print-frame" aria-hidden="true">{PRINT_CORNER * 4}</div>
       <div class="front-copy">
         <time id="desk-date" hidden></time>
         <h1>写下一章<span aria-hidden="true">。</span></h1>

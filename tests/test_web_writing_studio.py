@@ -20,6 +20,7 @@ class _Shell(HTMLParser):
         self.ids: list[str] = []
         self.targets: list[str] = []
         self.assets: list[str] = []
+        self.drawings: list[dict[str, str | None]] = []
         self.current = 0
         self.feed(html)
 
@@ -31,6 +32,8 @@ class _Shell(HTMLParser):
             self.current += 1
         if tag in ("img", "script") and attributes.get("src"):
             self.assets.append(attributes["src"])
+        if tag == "svg":
+            self.drawings.append(attributes)
         for attr in ("for", "form", "aria-controls", "aria-describedby", "aria-labelledby"):
             if attributes.get(attr):
                 self.targets.extend(attributes[attr].split())
@@ -72,6 +75,9 @@ class StudioPagesTests(unittest.TestCase):
                 self.assertEqual(len(shell.ids), len(set(shell.ids)))
                 self.assertFalse(set(shell.targets) - set(shell.ids), set(shell.targets) - set(shell.ids))
                 self.assertTrue(all(src.startswith("/static/") for src in shell.assets))
+                for drawing in shell.drawings:
+                    self.assertEqual(drawing.get("aria-hidden"), "true")
+                    self.assertNotIn("tabindex", drawing)
                 self.assertEqual(html.count("data-jump-toggle"), 1)
                 self.assertIn('aria-keyshortcuts="Control+K Meta+K"', html)
 
