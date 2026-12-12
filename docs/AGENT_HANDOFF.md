@@ -6,9 +6,9 @@
 
 | 项目 | 当前事实 |
 |---|---|
-| 更新时间 | iter 176 / 2026-12-12 |
-| Accepted implementation commit | `2336b7e814ab038fb13010908a85eff6c6cc5e7f` |
-| Active iteration | none（iter176 已收官） |
+| 更新时间 | iter 177 / 2026-12-12 |
+| Accepted implementation commit | `802f00d99fa2bf2cbb5ebdd4833f6ae271db27fd` |
+| Active iteration | none（iter177 已收官） |
 | 产品主线 | 小说原创与导入续写。导入后默认选起点、确认长线、自动连写。保留分步工作台、CLI、HTTP 客户端与通用 MCP（8 项小说工具） |
 | 工作区边界 | 仅接受小说；缺元数据历史小说继续兼容，显式非小说与损坏元数据 fail-closed 隔离 |
 | GitHub | [PR #4](https://github.com/ARMANDSnow/make-ur-Agent-writer/pull/4) 已合入 main（`b7dbc99`）。本轮在本地 `codex/iter174-writing-studio`，未推送 |
@@ -22,7 +22,7 @@
 | 创作模式 | `workspace.json` schema v2 权威 `creation_mode`；原创/续写同源投影 | legacy 只读推断；损坏/未知 metadata fail-closed |
 | 失败恢复 | 动态步骤安全中文、strict-approved 完成态、exact `retry_exhausted` / 完整软性 `external_review_reject` 受控恢复、当前稿审核后的 lint 失败归档与记忆恢复 | lost/unknown/`submission_unknown` 和一般失败不自动重提 |
 | 长跑 | write-book、drive-book、supervisor、heartbeat/watchdog、预算、写锁、按全书进度补计划、逐章伏笔门禁 | 此前已用真模型验证 3 章，10–20 章真模型长跑尚未执行 |
-| Web | 封面书架、灵感签、快捷跳转、书签选章、四阶段工作台、专注阅读、对照细纲改稿、任务与检查 | 桌面优先。已有设定、旧缓存或稿件的作品从分步工作台继续 |
+| Web | 居中创作输入框、文件拖放、追加灵感、封面书架、快捷跳转、滑块选章、四阶段工作台、专注阅读、对照细纲改稿、任务与检查 | 桌面优先。已有设定、旧缓存或稿件的作品从分步工作台继续 |
 | 自动续写 | 最近 10 章加定向回查至多 4 章，作者确认长线，按最多 3 章滚动细化。重大分歧写前暂停，选方案或自填后续写 | 默认授权 5 章，单次 1–200 章，累计最多 2,000 章。整理与连写分别有请求数和时限 |
 | 用量 | 自动续写按本书、模型和 API 返回累计输入、缓存与输出，按本地单价估算费用，美元兑人民币按 6.7 换算 | 无需设置总金额。缺单价、结果或计量不明时停止。分步工作台与 CLI 保留原预算规则 |
 | 安全边界 | mutation policy/intent、typed metadata-only provider failure、bounded no-follow JSONL、逐章 strict freshness、冻结计费 scope | 遥测/定价不可用时 fail-closed；`submission_unknown` 无自动出边 |
@@ -30,8 +30,8 @@
 
 ## Latest Accepted Evidence
 
-- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `2336b7e` 上通过 schema v3 / `canonical-novel-mock-offline`，2048 tests / 15 steps / 93 秒，run `9948292e2ab0421db97a77f630ce41ab`，`tracked_scope_clean=true`。
-- **最近本地端到端（`local-e2e`）**　[iter176](iterations/iteration_176_action_details.md) 在隔离模拟服务与 Chromium 复核 19 个页面状态与 26 种窗口尺寸。覆盖按钮点击范围、键盘焦点、筛选与等待、导入和书签选章、专注阅读、对照改稿、确认与取消、高对比度和减少动态效果。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
+- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `802f00d` 上通过 schema v3 / `canonical-novel-mock-offline`，2051 tests / 15 steps / 91 秒，run `cb4689a37fcf405e9387abd3b3417fd8`，`tracked_scope_clean=true`。
+- **最近本地端到端（`local-e2e`）**　[iter177](iterations/iteration_177_centered_composer.md) 在隔离模拟服务与 Chromium 验证首页原创和文件导入，覆盖 19 个页面状态与 26 种窗口尺寸。核对模式切换、返回与快捷跳转、提交保护、滑块选章、编辑、任务和高对比度。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
 - **最近真实模型验证（`provider-validated`，限单章）**　[iter174](iterations/iteration_174_writing_studio.md) 经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
 
 ## Retained Working Memory
@@ -122,4 +122,4 @@ bash scripts/verify.sh
 
 ## Latest Transition
 
-2026-12-12 [iter176](iterations/iteration_176_action_details.md) 重绘扉页按钮、书架切换、筛选、字号和翻页控件，用独立图案区分计费、危险与常规操作，修复品牌链接边角命中和窄屏按钮换行。创作路径和确认逻辑不变，操作见[上手指南](product/GETTING_STARTED.md)。
+2026-12-12 [iter177](iterations/iteration_177_centered_composer.md) 首页改为居中创作输入框，原创和续写沿用确认向导。支持追加灵感、拖入文件、返回保留草稿和快捷切换。桌面导航、几何书封、分段筛选及对照编辑样式同步更新，操作见[上手指南](product/GETTING_STARTED.md)。
