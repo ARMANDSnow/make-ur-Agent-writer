@@ -1,6 +1,6 @@
 # Iteration Log
 
-本目录保存逐轮计划、实施、验收与审查证据。新 session 不需要通读；先看 [`../AGENT_HANDOFF.md`](../AGENT_HANDOFF.md)，再按任务定位相关轮次。
+本目录保留既有记录，后续只为 L2 重要迭代建档。L0/L1 通过 Git 追溯。从 178 起采用四段式模板，旧记录沿用原格式。新 session 不需要通读；先看 [`../AGENT_HANDOFF.md`](../AGENT_HANDOFF.md)，再按任务定位相关轮次。
 
 标题只描述主题，不重复测试数、finding 清单或实现细节。每轮完整事实以链接文件为准；当前 accepted 基线统一见 [`../AGENT_HANDOFF.md`](../AGENT_HANDOFF.md)。
 
