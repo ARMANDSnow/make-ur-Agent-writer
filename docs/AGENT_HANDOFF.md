@@ -8,7 +8,7 @@
 |---|---|
 | 更新日期 | 2026-12-13 |
 | 最近正式迭代 | iter 177 · [居中创作入口与桌面工作台](iterations/iteration_177_centered_composer.md) |
-| 正在进行 | 文档与分级工作流整理，不占用正式迭代编号 |
+| 正在进行 | 无进行中的正式迭代。文档与分级流程已整理，下次 L2 从 178 开始 |
 | 当前主线 | 本地小说原创和导入续写。编辑、审稿和恢复共用同一套作品数据。历史短剧基线保留在 `codex/short-drama` |
 | 维护约定 | 日常改动看 Git，重要迭代看[索引](iterations/README.md)。分级与授权规则见 [AGENTS.md](../AGENTS.md) |
 
@@ -29,10 +29,10 @@
 
 | 记录 | 实现版本 |
 |---|---|
-| Accepted implementation commit | `802f00d99fa2bf2cbb5ebdd4833f6ae271db27fd` |
+| Accepted implementation commit | `23670e34497727eaa1edabd636070a6e1e92a4da` |
 
-- **最近离线标准验收（`mock-functional`）**　2026-12-12 在 `802f00d` 上通过 schema v3 / `canonical-novel-mock-offline`，2051 tests / 15 steps / 91 秒，run `cb4689a37fcf405e9387abd3b3417fd8`，`tracked_scope_clean=true`。
-- **最近本地端到端（`local-e2e`）**　[iter177](iterations/iteration_177_centered_composer.md) 在隔离模拟服务与 Chromium 验证首页原创和文件导入，覆盖 19 个页面状态与 26 种窗口尺寸。核对模式切换、返回与快捷跳转、提交保护、滑块选章、编辑、任务和高对比度。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
+- **最近离线标准验收（`mock-functional`）**　2026-12-13 在 `23670e3` 上通过 schema v3 / `canonical-novel-mock-offline`，2056 tests / 15 steps / 88 秒，run `e0f5cab600bb49f2bfe612ca9c184466`，`tracked_scope_clean=true`。本次按用户要求直接整理文档和工作流，未调用 iter skill，未新建正式记录。
+- **本地流程（`local-e2e`）**　临时合成 EPUB 经 CLI 导入、选起点、重建和确认资料、规划、写审 3 章并逐章检查通过。默认短稿触发篇幅拦截，教程已设置 `MOCK_WRITER_CHARS=4000`。浏览器验证沿用 [iter177](iterations/iteration_177_centered_composer.md)，当时在隔离模拟服务与 Chromium 验证首页原创和文件导入，覆盖 19 个页面状态与 26 种窗口尺寸。核对模式切换、返回与快捷跳转、提交保护、滑块选章、编辑、任务和高对比度。生成、部分保存与恢复见 [iter174](iterations/iteration_174_writing_studio.md)。
 - **最近真实模型验证（`provider-validated`，限单章）**　[iter174](iterations/iteration_174_writing_studio.md) 经授权，在独立临时工作区复用项目写作提示、时间锚与文字检查，调用官方 GPT-6 Luna 一次。返回完整，篇幅超出目标，人工抽查发现连续性问题。未修改项目价格表或验证 Web 付费连写。完整 3 章和恢复证据见 [iter170](iterations/iteration_170_novel_end_to_end_reliability.md)。
 
 ## 尚未解决与下一步
