@@ -1,6 +1,6 @@
 # 小说续写 Web UI/UX 重设计实施规范
 
-> 版本：v1.0（iter152）
+> **历史设计稿**　v1.0（iter152）。保留当时的设计依据。当前操作以[上手指南](GETTING_STARTED.md)为准，界面实现见[源码导航](../ARCHITECTURE.md#按任务找代码和测试)。
 > 设计范围：公共入口与小说创作工作区。
 > Figma：[续写工作台 · Web UIUX 重设计](https://www.figma.com/design/CNm0TWwWMkSHaWLPIqSgZX/%E7%BB%AD%E5%86%99%E5%B7%A5%E4%BD%9C%E5%8F%B0-%C2%B7-Web-UIUX-%E9%87%8D%E8%AE%BE%E8%AE%A1)
 > 用途：作为后续 `src/web/templates.py`、`src/web/static.py` 与页面行为重构的设计依据。本文不改变现有 API 与安全边界。

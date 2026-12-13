@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -73,14 +74,13 @@ class AgentHarnessCheckerTests(unittest.TestCase):
         )
         (self.root / ".agents/skills/iter-start/SKILL.md").write_text(
             "---\nname: iter-start\ndescription: test\n---\n"
-            "8 段 docs/iterations/README.md 不要 commit 不要 push "
-            "Implementation Context Review Context Knowledge Promotion\n",
+            "docs/iterations/README.md\n"
+            "## 目标与范围\n## 方案与验收标准\n## 实施与审查\n## 验收与遗留问题\n",
             encoding="utf-8",
         )
         (self.root / ".agents/skills/iter-finish/SKILL.md").write_text(
             "---\nname: iter-finish\ndescription: test\n---\n"
-            "聚焦 只读 bash scripts/verify.sh 就地更新 不得新增逐轮 "
-            "Review Context Knowledge Promotion git diff --check HEAD\n",
+            "bash scripts/verify.sh git diff --check HEAD --closure\n",
             encoding="utf-8",
         )
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
@@ -107,9 +107,9 @@ class AgentHarnessCheckerTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tempdir.cleanup()
 
-    def run_checker(self) -> subprocess.CompletedProcess[str]:
+    def run_checker(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(CHECKER), "--root", str(self.root)],
+            [sys.executable, str(CHECKER), "--root", str(self.root), *args],
             text=True,
             capture_output=True,
             check=False,
@@ -713,20 +713,116 @@ class AgentHarnessCheckerTests(unittest.TestCase):
         self.assertIn("must not hardcode a dated accepted iteration line", result.stderr)
 
     def test_default_memory_budget_enforces_40kib_hard_limit(self) -> None:
-        history = self.root / "docs/PROJECT_HISTORY.md"
-        others = (
-            (self.root / "AGENTS.md").stat().st_size
-            + (self.root / "docs/AGENT_HANDOFF.md").stat().st_size
-        )
-        limit = 40 * 1024
-        history.write_bytes(b"a" * (limit - others))
+        (self.root / "docs/PROJECT_HISTORY.md").write_bytes(b"x" * 50000)
+        self.assertEqual(self.run_checker().returncode, 0)
+        agents = self.root / "AGENTS.md"
+        remaining = 40 * 1024 - (self.root / "docs/AGENT_HANDOFF.md").stat().st_size
+        agents.write_bytes(agents.read_bytes().ljust(remaining, b" "))
         exact = self.run_checker()
         self.assertEqual(exact.returncode, 0, exact.stderr)
-
-        history.write_bytes(b"a" * (limit - others + 1))
+        self.assertIn("13 KiB target", exact.stderr)
+        agents.write_bytes(agents.read_bytes() + b"x")
         over = self.run_checker()
         self.assertNotEqual(over.returncode, 0)
         self.assertIn("hard limit", over.stderr)
+
+    def test_l1_commit_is_unverified_and_cannot_close_as_docs(self) -> None:
+        (self.root / "main.py").write_text("value = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "main.py"], cwd=self.root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "commit", "-qm", "local fix"],
+            cwd=self.root, check=True,
+        )
+        result = self.run_checker()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("NOT covered", result.stderr)
+        strict = self.run_checker("--closure")
+        self.assertNotEqual(strict.returncode, 0)
+        self.assertIn("main.py", strict.stderr)
+
+    def test_staged_change_cannot_be_hidden_by_worktree_restore(self) -> None:
+        path = self.root / ".gitignore"
+        original = path.read_bytes()
+        path.write_bytes(original + b"new-rule\n")
+        subprocess.run(["git", "add", ".gitignore"], cwd=self.root, check=True)
+        path.write_bytes(original)
+        self.assertIn("NOT covered", self.run_checker().stderr)
+        strict = self.run_checker("--closure")
+        self.assertNotEqual(strict.returncode, 0)
+        self.assertIn(".gitignore", strict.stderr)
+
+    def test_invalid_alphanumeric_latest_reports_index_error(self) -> None:
+        folder = self.root / "docs/iterations"
+        with (folder / "README.md").open("a") as out:
+            out.write("3. [Iteration 102B - Invalid](./iteration_102B_invalid.md)\n")
+        (folder / "iteration_102B_invalid.md").write_text("invalid")
+        result = self.run_checker()
+        self.assertIn("index latest must be", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_first_compact_plan_keeps_previous_legacy_checks(self) -> None:
+        old = self.configure_structured_112(active=False)
+        folder = old.parent
+        legacy = folder / "iteration_177_structured.md"
+        legacy.write_text(old.read_text().replace("112", "177"))
+        handoff = self.root / "docs/AGENT_HANDOFF.md"
+        handoff.write_text(handoff.read_text().replace("iter 112", "iter 177"))
+        (folder / "README.md").write_text(
+            "1. [Iteration 177 - Legacy](./iteration_177_structured.md)\n"
+            "2. [Iteration 178 - Next](./iteration_178_next.md)\n"
+        )
+        (folder / "iteration_178_next.md").write_text(
+            "## 目标与范围\n目标\n## 方案与验收标准\n计划\n"
+            "## 实施与审查\n待实施\n## 验收与遗留问题\n待验收\n"
+        )
+        result = self.run_checker()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("accepted iter 177, active iter 178", result.stdout)
+        legacy.write_text(legacy.read_text().replace("A177-01**: passed", "passed"))
+        self.assertIn("ID sets must match", self.run_checker().stderr)
+
+    def test_compact_iteration_transition_and_closure(self) -> None:
+        folder = self.root / "docs/iterations"
+        index = folder / "README.md"
+        current = folder / "iteration_178_current.md"
+        index.write_text(
+            "1. [Iteration 178 - Current](./iteration_178_current.md)\n", encoding="utf-8"
+        )
+        handoff = self.root / "docs/AGENT_HANDOFF.md"
+        handoff.write_text(
+            handoff.read_text().replace("更新时间 | iter 101", "最近正式迭代 | iter 178"),
+            encoding="utf-8",
+        )
+        plan = "## 目标与范围\n目标\n## 方案与验收标准\n测试\n"
+        done = "## 实施与审查\n复核通过\n## 验收与遗留问题\n通过\n"
+        current.write_text(plan + done, encoding="utf-8")
+        self.assertIn("record missing", self.run_checker("--closure").stderr)
+        current.write_text(plan + done.replace("问题\n通过", "问题\n待验收"))
+        subprocess.run(["git", "add", "docs/iterations"], cwd=self.root, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+             "commit", "-qm", "implementation with iteration plan"],
+            cwd=self.root, check=True,
+        )
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True)
+        handoff.write_text(re.sub(r"[0-9a-f]{40}", commit.strip(), handoff.read_text()))
+        current.write_text(plan + done, encoding="utf-8")
+        result = self.run_checker("--closure")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with index.open("a") as out:
+            out.write("2. [Iteration 179 - Next](./iteration_179_next.md)\n")
+        active = folder / "iteration_179_next.md"
+        active.write_text(plan + "## 实施与审查\n待实施\n## 验收与遗留问题\n待验收\n")
+        self.assertEqual(self.run_checker().returncode, 0)
+        self.assertNotEqual(self.run_checker("--closure").returncode, 0)
+        current.write_text(plan + done.replace("问题\n通过", "问题\n待验收"))
+        self.assertIn("requires completed section", self.run_checker().stderr)
+        current.write_text(plan + done)
+        active.write_text(plan.replace("目标\n", "<待填>\n") + done)
+        self.assertIn("requires completed section", self.run_checker().stderr)
+        active.write_text(plan + "```md\n" + done + "```\n")
+        self.assertIn("4 canonical sections", self.run_checker().stderr)
 
     def test_claude_skills_symlink_policy(self) -> None:
         skills_dir = self.root / ".claude/skills"
@@ -840,7 +936,8 @@ class AgentHarnessCheckerTests(unittest.TestCase):
             cwd=self.root,
             check=True,
         )
-        result = self.run_checker()
+        self.assertEqual(self.run_checker().returncode, 0)
+        result = self.run_checker("--closure")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("docs/product/unlisted.md", result.stderr)
 

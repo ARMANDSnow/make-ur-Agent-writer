@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 
-EXPECTED_ITERATION_SECTIONS = [
+COMPACT_FROM_ITER = 178
+COMPACT_SECTIONS = ["目标与范围", "方案与验收标准", "实施与审查", "验收与遗留问题"]
+LEGACY_ITERATION_SECTIONS = [
     "Context",
     "Plan",
     "Acceptance",
@@ -27,7 +29,7 @@ INDEX_ENTRY_RE = re.compile(
     r"\(\./(?P<target>[^)]+)\)$",
     re.MULTILINE,
 )
-HANDOFF_ITER_RE = re.compile(r"\|\s*更新时间\s*\|\s*iter\s+(\d{3})\b")
+HANDOFF_ITER_RE = re.compile(r"\|\s*(?:最近正式迭代|更新时间)\s*\|\s*iter\s+(\d{3})\b")
 HANDOFF_COMMIT_RE = re.compile(
     r"\|\s*Accepted implementation commit\s*\|\s*`?([0-9a-f]{40})`?\s*\|"
 )
@@ -43,9 +45,8 @@ INDEX_STALE_ACCEPTED_RE = re.compile(r"当前\s*accepted\s*[:：]\s*\d{4}-\d{2}-
 DEFAULT_MEMORY_FILES = (
     "AGENTS.md",
     "docs/AGENT_HANDOFF.md",
-    "docs/PROJECT_HISTORY.md",
 )
-DEFAULT_MEMORY_TARGET_BYTES = 35 * 1024
+DEFAULT_MEMORY_TARGET_BYTES = 13 * 1024
 DEFAULT_MEMORY_MAX_BYTES = 40 * 1024
 CLAUDE_SKILL_NAMES = ("iter-start", "iter-finish")
 ACCEPTANCE_ID_RE = re.compile(r"\bA\d{3}-\d{2}\b")
@@ -91,6 +92,10 @@ ALLOWED_CLOSURE_FILES = {
     "AGENTS.md",
     "README.md",
     "README_EN.md",
+    "CLAUDE.md",
+    "docs/ARCHITECTURE.md",
+    "docs/ENGINEERING_LESSONS.md",
+    "integrations/README.md",
     "docs/AGENT_HANDOFF.md",
     "docs/PROJECT_HISTORY.md",
     "docs/iterations/README.md",
@@ -426,7 +431,7 @@ def _check_structured_context(
     for block_name, (parent, required_fields) in STRUCTURED_CONTEXT_BLOCKS.items():
         matches_by_parent = {
             section: _h3_sections(_section(text, section), block_name)
-            for section in EXPECTED_ITERATION_SECTIONS
+            for section in LEGACY_ITERATION_SECTIONS
         }
         total = sum(len(matches) for matches in matches_by_parent.values())
         correct = matches_by_parent[parent]
@@ -482,7 +487,17 @@ def _check_iteration_document(
 ) -> None:
     text = _read(path, errors)
     headings = _h2_headings(text)
-    if headings != EXPECTED_ITERATION_SECTIONS:
+    if iteration.isdigit() and int(iteration) >= COMPACT_FROM_ITER:
+        if headings != COMPACT_SECTIONS:
+            errors.append(f"{label} must have exactly the 4 canonical sections; found {headings}")
+        for name, body in _h2_sections(text)[:2 if is_active else 4]:
+            if not body.strip() or body.strip() in {"待实施", "待验收", "待审查"} or re.fullmatch(
+                r"<[^>]+>", body.strip()
+            ):
+                errors.append(f"{label} requires completed section: {name}")
+        return
+
+    if headings != LEGACY_ITERATION_SECTIONS:
         errors.append(
             f"{label} must have exactly the 8 canonical sections; found {headings}"
         )
@@ -561,6 +576,8 @@ def _check_accepted_baseline(
     accepted_commit: str | None,
     active: str | None,
     errors: list[str],
+    *,
+    closure: bool,
 ) -> None:
     if not accepted_commit:
         return
@@ -573,17 +590,29 @@ def _check_accepted_baseline(
         errors.append("accepted implementation commit must be an ancestor of HEAD")
         return
     if active is not None:
+        if closure:
+            errors.append("docs-only closure requires a completed iteration")
         return
 
-    changed_rc, changed_paths = _git_paths(
-        root, "diff", "--name-only", "-z", accepted_commit, "--"
-    )
-    if changed_rc:
-        errors.append("cannot compare accepted implementation commit to worktree")
-        return
-    forbidden = [
-        path for path in changed_paths if not _allowed_closure_path(path, accepted_target)
-    ]
+    if closure and accepted_target:
+        record = _git(root, "cat-file", "-t", f"{accepted_commit}:docs/iterations/{accepted_target}")
+        if record is None or record.returncode or record.stdout.strip() != "blob":
+            errors.append("formal iteration record missing from accepted commit")
+
+    # Inspect each layer. A worktree edit can cancel an index change in a
+    # single comparison even though the next commit would contain code.
+    changed: set[str] = set()
+    for revisions in ((accepted_commit, "HEAD"), ("--cached", "HEAD"), ()):
+        rc, paths = _git_paths(root, "diff", "--no-renames", "--name-only", "-z", *revisions, "--")
+        if rc:
+            errors.append("cannot compare accepted commit, HEAD, index and worktree")
+            return
+        changed.update(paths)
+    delta = [path for path in changed if not _allowed_closure_path(path, accepted_target)]
+    forbidden = [path for path in delta if closure or path.startswith("docs/iterations/")]
+    if delta and not forbidden:
+        print(f"Working copy differs from last full verification ({accepted_commit[:12]}). "
+              "Current changes are NOT covered by that run.", file=sys.stderr)
     untracked_rc, untracked_paths = _git_paths(
         root, "ls-files", "--others", "--exclude-standard", "-z"
     )
@@ -702,34 +731,18 @@ def _check_skills(root: Path, errors: list[str]) -> None:
     ):
         if forbidden in finish:
             errors.append(f"iter-finish contains obsolete workflow text: {forbidden!r}")
-    for required in (
-        "聚焦",
-        "只读",
-        "bash scripts/verify.sh",
-        "就地更新",
-        "不得新增逐轮",
-        "Review Context",
-        "Knowledge Promotion",
-        "git diff --check HEAD",
-    ):
-        if finish and required not in finish:
-            errors.append(f"iter-finish is missing required workflow marker: {required!r}")
+    for marker in ("bash scripts/verify.sh", "git diff --check HEAD", "--closure"):
+        if marker not in finish:
+            errors.append(f"iter-finish is missing required workflow marker: {marker!r}")
 
     start = texts.get("iter-start", "")
-    for required in (
-        "8 段",
-        "docs/iterations/README.md",
-        "不要 commit",
-        "不要 push",
-        "Implementation Context",
-        "Review Context",
-        "Knowledge Promotion",
+    if "docs/iterations/README.md" not in start or any(
+        f"## {section}\n" not in start for section in COMPACT_SECTIONS
     ):
-        if start and required not in start:
-            errors.append(f"iter-start is missing required workflow marker: {required!r}")
+        errors.append("iter-start must include the compact iteration template and index")
 
 
-def check_harness(root: Path) -> list[str]:
+def check_harness(root: Path, *, closure: bool = False) -> list[str]:
     root = root.resolve()
     errors: list[str] = []
     iterations_dir = root / "docs/iterations"
@@ -758,6 +771,9 @@ def check_harness(root: Path) -> list[str]:
             target.relative_to(iterations_root)
         except ValueError:
             errors.append(f"iteration index target escapes docs/iterations: {entry.target}")
+            continue
+        if (iterations_dir / entry.target).is_symlink():
+            errors.append(f"iteration index target must not be a symlink: {entry.target}")
             continue
         if not target.is_file():
             errors.append(f"iteration index target is missing: {entry.target}")
@@ -832,7 +848,7 @@ def check_harness(root: Path) -> list[str]:
                     ),
                     errors=errors,
                 )
-        if latest.iteration != accepted:
+        if active is not None:
             latest_path = valid_targets.get(latest.target)
             if latest_path is not None:
                 _check_iteration_document(
@@ -861,7 +877,7 @@ def check_harness(root: Path) -> list[str]:
     _check_default_memory_budget(root, errors)
     _check_skills(root, errors)
     _check_claude_skills(root, errors)
-    _check_accepted_baseline(root, accepted_target, accepted_commit, active, errors)
+    _check_accepted_baseline(root, accepted_target, accepted_commit, active, errors, closure=closure)
     return errors
 
 
@@ -873,8 +889,12 @@ def main() -> int:
         default=Path(__file__).resolve().parents[1],
         help="repository root (defaults to the parent of scripts/)",
     )
+    parser.add_argument(
+        "--closure", action="store_true",
+        help="require docs-only changes since the last verified implementation",
+    )
     args = parser.parse_args()
-    errors = check_harness(args.root)
+    errors = check_harness(args.root, closure=args.closure)
     if errors:
         for error in errors:
             print(f"HARNESS ERROR: {error}", file=sys.stderr)
@@ -891,6 +911,8 @@ def main() -> int:
     default_bytes = sum(
         (args.root / rel).stat().st_size for rel in DEFAULT_MEMORY_FILES
     )
+    if default_bytes > DEFAULT_MEMORY_TARGET_BYTES:
+        print("Default reading exceeds the 13 KiB target.", file=sys.stderr)
     print(
         f"agent harness OK (accepted iter {accepted_label}, active iter {active_label}, "
         f"{count} index entries, default memory {default_bytes}/{DEFAULT_MEMORY_MAX_BYTES} B)"

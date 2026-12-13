@@ -36,6 +36,7 @@
 在项目目录启动本地服务，打开[首页](http://127.0.0.1:8765/)。下面的命令使用离线模拟，适合先体验流程。
 
 ```bash
+mkdir -p workspaces
 OPENAI_MODEL=mock DRAGON_RAJA_SKIP_DOTENV=1 .venv/bin/python3 main.py web
 ```
 
@@ -74,76 +75,73 @@ OPENAI_MODEL=mock DRAGON_RAJA_SKIP_DOTENV=1 .venv/bin/python3 main.py web
 
 ## 5. 用命令行分步续写
 
-如需手动确认设定和细纲，可以选择以下命令行流程。示例中的 `longzu` 换成你的作品名。
+下面以新作品 `mybook` 为例，在项目根目录的同一终端执行。先固定为离线模拟。模拟稿默认很短，可能被篇幅检查拦下。这里用 `MOCK_WRITER_CHARS=4000` 补足演示篇幅。环境变量在当前终端持续生效，使用真实配置时请另开终端。
 
-### ① 建库 + 放书
-```bash
-python3 main.py workspace-init longzu
-# txt：直接拷进 workspaces/longzu/ 下的原文目录
-# epub：python3 main.py --book longzu epub-import --src ~/longzu.epub
-```
-🟢 *决定*：给这本书起个名字（后面所有命令靠 `--book` 认它）。
+### 建书和导入
 
-### ② 切章
 ```bash
-python3 main.py --book longzu normalize   # 规范化编码
-python3 main.py --book longzu split       # 自动切章（中英文自动判定）
-```
-👀 *会看到*：一份章节清单，每章带置信评分。切歪了可人工调。
-
-### ③ 抽设定（产出 5 类提案，你来确认）
-```bash
-python3 main.py --book longzu init-book --extract-limit 10
-```
-它会提取出 5 类材料：**事实库 / 人物关系图 / 起点锚点 / 风格样例 / 角色卡**，但**先不落盘**——你看过觉得对，再确认：
-```bash
-python3 main.py --book longzu apply-bootstrap --name entity_graph --confirm
-# 其余 4 类同理：global_facts / continuation_anchor / style_examples / personas
-```
-🟢 *决定*：抽得对不对、要不要手改。这是续写质量的地基，值得花两分钟看。
-
-### ④ 选起点
-```bash
-python3 main.py --book longzu set-start-point <章节ID>
-```
-🟢 *决定*：从哪一章之后开始续。**定下后，系统只让后续步骤看到"这一章及以前"的内容**——这是它防剧透的关键。
-
-### ⑤ 规划情节
-```bash
-python3 main.py --book longzu debate                          # 多 agent 辩论方向
-python3 main.py --book longzu plan-chapters --chapters 3 --force   # 生成 3 章细纲
-```
-👀 *会看到*：续写方向的辩论结论 + 一份分章细纲（写手的"施工图"）。
-🟢 *决定*：方向满意吗？细纲可以改了再往下走。
-
-### ⑥ 开写 + 看稿
-```bash
-python3 main.py --book longzu write-readiness --chapters 3    # 起飞前自检
-bash scripts/write_book.sh --book longzu --chapters 3 --tier mid --budget-cny 10
-```
-🟢 *决定*：
-- `--tier`：**草稿用 `low`、正经写用 `mid`、出版级用 `high`**（越高越严，越容易被打回重写）；
-- 用 `--budget-cny` 设置写作预算。系统按本地估算控制后续请求，实际扣款以服务商账单为准。
-
-写完查结果：
-```bash
-python3 main.py --book longzu chapter-status 1   # 看某章的稿子和评审意见
-python3 main.py estimate-cost                    # 看一共花了多少
+export OPENAI_MODEL=mock DRAGON_RAJA_SKIP_DOTENV=1 MOCK_WRITER_CHARS=4000
+mkdir -p workspaces
+.venv/bin/python3 main.py workspace-init mybook
 ```
 
----
+TXT 用户把有权使用的文本副本放入新建的 `workspaces/mybook/小说txt/`。EPUB 用户改用下面的转换命令，将路径替换成自己的文件名，并为输出选一个未使用的 TXT 名称。
+
+```bash
+.venv/bin/python3 main.py --book mybook epub-import --src ~/mybook.epub --out mybook.txt
+```
+
+### 切章、选起点和准备资料
+
+```bash
+.venv/bin/python3 main.py --book mybook normalize
+.venv/bin/python3 main.py --book mybook split
+```
+
+在本书的 `data/chapter_manifest.json` 中查找要接续的最后一章，替换下方的章节 ID。首次设置时可能提示尚未抽取前情，下一步会按起点补齐。使用 `--no-apply` 先生成提案，保留人工确认步骤。
+
+```bash
+.venv/bin/python3 main.py --book mybook set-start-point '<章节ID>'
+.venv/bin/python3 main.py --book mybook rebuild-for-start --no-apply
+```
+
+新书先检查角色卡（`personas`）、实体关系（`entity_graph`）和续写锚点（`continuation_anchor`）。以角色卡为例，第一条命令预览变更，确认后再执行第二条。其余两项分别替换名称后同样处理。已保存的角色卡可能被沿用。
+
+```bash
+.venv/bin/python3 main.py --book mybook apply-bootstrap --name personas
+.venv/bin/python3 main.py --book mybook apply-bootstrap --name personas --confirm
+```
+
+还可用 `bootstrap-facts`、`bootstrap-style` 生成事实库和风格提案，对应名称是 `global_facts` 和 `style_examples`。提案保存在作品的 `data/proposals/`，确认后才会替换生效资料。`init-book --extract-limit 10` 会尝试批量生成六类提案，除上述五项外还包括原文摘录（`source_excerpts`），但抽取数量上限不能保证覆盖较靠后的起点。
+
+### 规划、写作和检查
+
+```bash
+.venv/bin/python3 main.py --book mybook debate
+.venv/bin/python3 main.py --book mybook plan-chapters --chapters 3 --require-start-point
+.venv/bin/python3 main.py --book mybook write-readiness --chapters 3
+```
+
+先核对大纲、细纲和就绪结果。若提示阻塞，按原因处理后重新检查。准备好后写 3 章并查看第 1 章的严格审核状态。
+
+```bash
+.venv/bin/python3 main.py --book mybook write-book --chapters 3 --tier mid --budget-cny 10
+.venv/bin/python3 main.py --book mybook chapter-status 1 --validate-context --require-start-point --require-plan --require-external-review
+.venv/bin/python3 main.py --book mybook estimate-cost
+```
+
+`--tier` 控制评审门槛，默认 mid，另有 low、high。预算只约束相应写作命令，不能覆盖此前的资料准备和规划。
 
 ## 6. 用命令行长程连写
 
-长程驱动器可以在后台写作。中断后先核对进度和账本。
+若选择分段长跑，先在已准备资料、尚未写稿的模拟作品上试用。以下命令沿用第 5 节的离线终端，作为单独的写作路径。已有稿件先核对进度和起始章，避免从第 1 章重复开始。
 
 ```bash
-python3 main.py --book longzu drive-book start --chapters 30 --detach
-python3 main.py --book longzu drive-book status     # 看进度和账本
+.venv/bin/python3 main.py --book mybook drive-book start --chapters 30 --require-start-point --detach
+.venv/bin/python3 main.py --book mybook drive-book status
 ```
-遇到质量不过关的章，它会**停下来等你看**，不会硬着头皮往下写。
 
----
+中断后先核对停止原因、稿件和费用记录。真实运行另需明确确认，不能把离线结果当作费用或长篇质量保证。
 
 ## 7. 查看用量和费用
 
@@ -151,14 +149,14 @@ python3 main.py --book longzu drive-book status     # 看进度和账本
 
 每次最多授权 200 章，单本自动续写最多 2,000 章。整理任务最多 64 次真实模型请求或 60 分钟，连写任务最多 160 次或 120 分钟。先达到任一限制就停止后续请求，可能提前暂停。没有可用单价时，请检查模型设置。若无法确认上次请求的结果或用量，请核对任务记录和服务商账单。系统不会自动重发。
 
-**分步工作台和命令行**　沿用各自的预算规则。命令行可用 `--budget-cny` 控制写作预算。使用真实模型前请先运行 `python3 main.py preflight`。
+**分步工作台和命令行**　沿用各自的预算规则。命令行可用 `--budget-cny` 控制写作预算。使用真实模型前请在配置好的终端运行 `.venv/bin/python3 main.py --book mybook preflight`。
 
 ---
 
 ## 8. 常见问题
 
 **Q：某章被 blocked / Reject 了？**
-这是**好事**——评审团觉得它不够好或有剧透风险，主动拦下了（系统宁可拦错不放过）。看它给的拒因，对症处理：改细纲后重规划、调低 tier 先出草稿、或换个更合适的起点。
+先检查就绪报告和审核意见，区分资料过期、正文问题和模型调用失败。保存修改后按提示重查。提交结果未知时不要重试。
 
 **Q：preflight 报错跑不动？**
 先检查配置中的服务商前缀、密钥、服务地址与作品是否准备好。按报错提示处理后再检查。
@@ -166,7 +164,7 @@ python3 main.py --book longzu drive-book status     # 看进度和账本
 **Q：想换个起点重来？**
 如果已经确认走向或写出了章节，建议另建作品导入后选择新起点。旧作品会保留。分步流程可以通过 `set-start-point` 改起点，之后需重新检查设定、规划和稿件。
 
-**Q：只想白嫖看看效果，不想花钱？**
+**Q：如何免费试用？**
 按第 4 节启动离线模拟。模型费用为零，页面上的 token 仅用于演示。
 
 **Q：能同时弄好几本书吗？**
@@ -174,19 +172,16 @@ python3 main.py --book longzu drive-book status     # 看进度和账本
 
 ---
 
-*更深的机制（防剧透三道护栏、评审面板、diff oracle 等）和当前进度见 [PRODUCT_SPEC.md](PRODUCT_SPEC.md) 与项目根 [README.md](../../README.md)。*
-
-
-## 编辑后的恢复与伏笔确认
+## 9. 编辑后的恢复与伏笔确认
 
 正文编辑后，请从最早修改的章节开始，依次选择“保存并重新检查”。通过后系统使用当前正文的首尾摘录更新故事记忆，不额外请求模型生成摘要；旧人物关系推进保留为失效历史，后续有效推进再建立当前状态。未通过或记忆更新失败时，后续写作继续阻断。
 
 伏笔不会仅凭模型自述自动标为回收。可以在终端查看登记表，并凭当前已审核正文中的原句明确确认；确认记录绑定正文和审核版本，后续修改会使证据失效。以下命令只操作本地状态，不调用模型：
 
 ```bash
-python3 main.py --book <book> foreshadowing list
-python3 main.py --book <book> foreshadowing resolve --id <伏笔ID> --chapter 3 --evidence '<当前正文中的回收证据原句>' --confirm
-python3 main.py --book <book> foreshadowing ttl --id <伏笔ID> --ttl 30 --confirm
+.venv/bin/python3 main.py --book mybook foreshadowing list
+.venv/bin/python3 main.py --book mybook foreshadowing resolve --id '<伏笔ID>' --chapter 3 --evidence '<当前正文中的回收证据原句>' --confirm
+.venv/bin/python3 main.py --book mybook foreshadowing ttl --id '<伏笔ID>' --ttl 30 --confirm
 ```
 
 原书在续写起点之前留下的伏笔默认只提示；续写期明确要求回收的伏笔，在每一章开始前按相同规则检查期限。调整期限不会伪造回收证据。
